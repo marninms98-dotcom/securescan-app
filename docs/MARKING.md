@@ -223,3 +223,20 @@ without `side` are drawn as today.
 - `markup.objects[]` is read on return visits for the component index (already in SPEC.md).
 - `side`: `"a" | "b" | "cavity"` on raw records and on `markup.readings[]`, `markup.sources[]`
   and `markup.removals[]` (section H).
+
+## I. Proposed strip-out is indicative (30 Nov 2026)
+
+The trade strips to dry material, so a proposed removal must never look like a measured boundary.
+
+- **Look, everywhere (AR, 3D tab, plan, photo markups, reports):** a proposed removal (`status` proposed/planned) is a
+  soft-edged red wash with a light hatch and no hard outline; its cut line is dashed and its readout says "about"
+  ("About 500 mm"). Only a removal marked done is drawn with a hard edge and exact sizes.
+- **Wording:** the app shows "Indicative: final extent set on site" on the removal sheet and under any total. Totals for
+  proposed removals read "About 1.9 m2", never two decimals.
+- **A strip that does not start at the floor:** a wall removal has an optional `fromMm` (default 0) as well as
+  `heightMm` (the top). In AR the strip-back has two draggable lines, bottom and top; the bottom snaps to the floor
+  and to 300 / 600 / 900 / 1200 like the top. Area = length x (heightMm - fromMm). Labels read "from 900 to 1500 mm".
+  The web engine reads `fromMm` (`removalBaseM`, `removalBandM`).
+- **Marked-up photos from the app:** a photo taken in the app saves a `markup.photoMarkups` entry (docs/PHOTO-MARKUP.md)
+  by projecting the AR marks into the photo, so the report's cover and wall pages come straight from site.
+- **Airflow:** an air mover's airflow is a broad, soft fan showing the general direction, not a narrow line to a spot.

@@ -326,6 +326,25 @@ final class SyncCenter: ObservableObject {
         return try await SyncEngine.shared.searchSecureSuiteJobs(query, client: client)
     }
 
+    /// Loads the price-free Scope of Works + client contact for a linked SecureSuite job.
+    func fetchJobScope(jobID: String) async -> SecureSuiteJobScope? {
+        guard let client, signedIn else { return nil }
+        return try? await SyncEngine.shared.fetchJobScope(jobID: jobID, client: client)
+    }
+
+    /// Stamps `submittedAt` on `plan.json` and kicks an immediate upload to SecureSuite.
+    func submitJobToOffice(_ id: UUID) {
+        let folder = JobFiles.folder(for: id)
+        if let data = try? Data(contentsOf: folder.planURL),
+           var plan = SyncJSON.object(data) {
+            let now = PlanDocument.iso(Date())
+            plan["submittedAt"] = now
+            plan["updatedAt"] = now
+            try? PlanDocument.data(plan).write(to: folder.planURL, options: .atomic)
+        }
+        retryNow(id)
+    }
+
     // MARK: Cloud jobs
 
     func refreshCloudJobsIfStale() {

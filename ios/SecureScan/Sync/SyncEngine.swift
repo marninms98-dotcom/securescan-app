@@ -80,8 +80,20 @@ actor SyncEngine {
 
     func recentSecureSuiteJobs(client: SupabaseClient) async throws -> [SecureSuiteJob] {
         try await withToken(client) { t in
-            try await client.rows("GET", "jobs?select=\(secureSuiteJobColumns)&order=created_at.desc&limit=200", token: t)
-                .compactMap(SecureSuiteJob.from)
+            let direct: [SecureSuiteJob]
+            do {
+                direct = try await client.rows("GET", "jobs?select=\(secureSuiteJobColumns)&order=created_at.desc&limit=200", token: t)
+                    .compactMap(SecureSuiteJob.from)
+            } catch SyncError.http(let code, _) where code == 401 || code == 403 {
+                direct = []
+            }
+            if !direct.isEmpty { return direct }
+            // Trade logins (e.g. restoration crew) may have restricted direct reads on public.jobs:
+            // fall back to ops-api?action=my_jobs so assigned jobs always appear.
+            if let raw = try? await client.edgeGET("ops-api?action=my_jobs", token: t) {
+                return SyncPlanSanitizer.parseOpsApiMyJobs(raw)
+            }
+            return direct
         }
     }
 
@@ -97,7 +109,22 @@ actor SyncEngine {
                 // job_number is a number column (ilike needs text): search the text columns.
                 let filter = JobPickerFilter.orFilter(term: term, columns: ["client_name", "site_address", "site_suburb"])
                 return try await client.rows("GET", head + filter, token: t).compactMap(SecureSuiteJob.from)
+            } catch SyncError.http(let code, _) where code == 401 || code == 403 {
+                if let raw = try? await client.edgeGET("ops-api?action=my_jobs", token: t) {
+                    return SyncPlanSanitizer.parseOpsApiMyJobs(raw).filter { JobPickerFilter.matches(query, job: $0) }
+                }
+                return []
             }
+        }
+    }
+
+    /// Loads the price-free Scope of Works + client contact for a linked SecureSuite job.
+    func fetchJobScope(jobID: String, client: SupabaseClient) async throws -> SecureSuiteJobScope? {
+        let cleanID = jobID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard UUID(uuidString: cleanID) != nil else { return nil }
+        return try await withToken(client) { t in
+            let raw = try await client.edgeGET("ops-api?action=trade_job_detail&jobId=\(cleanID)", token: t)
+            return SyncPlanSanitizer.parseOpsApiJobScope(raw)
         }
     }
 
@@ -196,8 +223,9 @@ actor SyncEngine {
             }
             let planData = try? Data(contentsOf: folder.planURL)
             let link = SyncLinks.load(id)
+            let cleanPlan = SyncJSON.object(planData).map(SyncPlanSanitizer.stripInlinePhotos) ?? [String: Any]()
             var body: [String: Any] = ["id": idText, "title": title, "site_address": address,
-                                       "plan": SyncJSON.object(planData) ?? [String: Any](), "files": [Any]()]
+                                       "plan": cleanPlan, "files": [Any]()]
             body["job_id"] = link.map { $0.jobID as Any } ?? NSNull()
             progress("Adding the job to SecureSuite")
             do {
@@ -286,7 +314,9 @@ actor SyncEngine {
                 let planRows = try await withToken(client) { t in
                     try await client.rows("GET", "scan_jobs?id=eq.\(idText)&select=plan", token: t)
                 }
-                let serverPlan = planRows.first?["plan"] as? [String: Any]
+                let serverPlan = (planRows.first?["plan"] as? [String: Any]).map { raw in
+                    SyncPlanSanitizer.rehydrateInlinePhotos(raw) { rel in JobProcessor.photoDataURL(folder, rel) }
+                }
                 if ScanJobRow.isRealPlan(serverPlan), let serverPlan {
                     let localData = try? Data(contentsOf: folder.planURL)
                     let localPlan = SyncJSON.object(localData)
@@ -344,7 +374,9 @@ actor SyncEngine {
         let titleChanged = title != row.title || address != row.siteAddress
         if manifestChanged || planChanged || linkChanged || titleChanged {
             var body: [String: Any] = ["files": manifest.map(\.json)]
-            if planChanged { body["plan"] = SyncJSON.object(planData) ?? [String: Any]() }
+            if planChanged {
+                body["plan"] = SyncJSON.object(planData).map(SyncPlanSanitizer.stripInlinePhotos) ?? [String: Any]()
+            }
             if linkChanged { body["job_id"] = linkID.map { $0 as Any } ?? NSNull() }
             if titleChanged {
                 body["title"] = title
@@ -413,7 +445,8 @@ actor SyncEngine {
             }
             let staged = JobFolder(url: incoming)
             if row.hasPlan, let plan = row.plan {
-                try PlanDocument.data(plan).write(to: staged.planURL, options: .atomic)
+                let hydrated = SyncPlanSanitizer.rehydrateInlinePhotos(plan) { rel in JobProcessor.photoDataURL(staged, rel) }
+                try PlanDocument.data(hydrated).write(to: staged.planURL, options: .atomic)
             }
             if JobFiles.readMeta(staged) == nil {
                 let plan = row.plan

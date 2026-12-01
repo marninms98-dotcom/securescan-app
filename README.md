@@ -73,27 +73,6 @@ Limits of a free Apple ID, according to Apple's membership comparison page:
 
    Paid membership also removes the 7-day limit from Option A.
 
-### Option C: no Mac, a Windows PC and a USB cable (free)
-
-Every build on GitHub also produces **SecureScan.ipa**, an unsigned copy of the
-app. A sideloading tool on a PC signs it with your own Apple ID and installs it.
-
-1. On this repository's page open **Releases** and download `SecureScan.ipa`
-   (`build-stable` is the last tested version; `build-main` is the newest work).
-2. On the PC install Apple's **iTunes** and **iCloud** (from Apple's website,
-   not the Microsoft Store), then a sideloading tool such as **Sideloadly**.
-   This is a third-party tool, not Apple's; it asks for your Apple ID to sign
-   the app.
-3. Plug in the iPhone, tap **Trust** on the phone, drag `SecureScan.ipa` into
-   the tool, enter your Apple ID and start.
-4. On the iPhone: **Settings › General › VPN & Device Management**, trust your
-   Apple ID; then **Settings › Privacy & Security › Developer Mode**, turn it
-   on (the phone restarts).
-
-The same free Apple ID limits as Option A apply: the app stops opening after
-**7 days** (install it again the same way; your jobs stay on the phone) and at
-most **3 apps** per device. *Not yet tried with this app on a real phone.*
-
 ---
 
 ## Using it on site

@@ -285,8 +285,8 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 </style>
 <style id="report-css">
 /* Assessment report: fixed 595 x 842 px page boxes (1 px = 1 pt). Everything is scoped to .rp. */
-.rp { --acc: #1f4e79; --ink: #222733; --sub: #4a5060; --mut: #7b8190; --rule: #d9dce3; --faint: #eef0f4;
-  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
+.rp { --acc: #F15A29; --dark: #293C46; --ink: #1A272E; --sub: #4C6A7C; --mut: #7C8B95; --rule: #D2DAE0; --faint: #F0F4F7;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
   -webkit-print-color-adjust: exact; print-color-adjust: exact; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .rp-host { position: absolute; left: -20000px; top: 0; width: 595px; }
 .rp-page { position: relative; width: 595px; height: 842px; overflow: hidden; background: #fff; box-sizing: border-box;
@@ -296,7 +296,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 .rp a { color: inherit; text-decoration: none; }
 .rp-head { position: absolute; left: 42px; right: 42px; top: 24px; height: 26px; display: flex; align-items: flex-end; justify-content: space-between;
   border-bottom: .75px solid var(--rule); padding-bottom: 7px; }
-.rp-word { font-size: 8.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--acc); line-height: 1; }
+.rp-word { font-size: 8.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--dark); line-height: 1; }
 .rp-logo { display: block; }
 .rp-htitle { font-size: 8px; color: var(--mut); letter-spacing: .02em; line-height: 1; }
 .rp-body { position: absolute; left: 42px; right: 42px; top: 66px; height: 726px; overflow: hidden; }
@@ -306,6 +306,27 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 .rp h1 { font-size: 14px; font-weight: 650; margin: 0 0 4px; letter-spacing: -.005em; }
 .rp h1 + .rp-lede { margin-top: 0; }
 .rp-lede { font-size: 8.5px; color: var(--mut); margin: 0 0 14px; }
+.rp-pm { margin: 0; }
+.rp-pmh { display: flex; justify-content: space-between; align-items: baseline; margin: 2px 0 8px; }
+.rp-pmh b { font-size: 12px; font-weight: 600; }
+.rp-pmh span { font-size: 8.5px; color: var(--mut); }
+.rp-pmfig { display: flex; justify-content: center; }
+.rp-pmsvg { display: block; }
+.rp-pmkey { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 9px 0 0; font-size: 8px; color: var(--mut); }
+.rp-pmk { display: inline-flex; align-items: center; gap: 5px; }
+.pm-wet { --pc: #c0392b; } .pm-elevated { --pc: #c98a0b; } .pm-dry { --pc: #2e7d4f; } .pm-source { --pc: #2f6fb3; } .pm-cut { --pc: #9b2b20; } .pm-tide { --pc: #1f4f86; } .pm-note { --pc: #30364a; }
+.rp-pmk i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--pc); }
+.rp-pmk i.z { width: 12px; height: 8px; border-radius: 2px; opacity: .55; }
+.rp-pmk i.l { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--pc); background: none; }
+.rp-pmk i.l.s { border-top-style: solid; }
+.rp-pmnote { font-size: 8px; color: var(--mut); font-style: italic; margin: 6px 0 0; }
+.rp-pm figcaption { font-size: 9.5px; line-height: 1.5; margin: 10px 0 0; }
+.rp-pmt { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 9px; }
+.rp-pmt th { text-align: left; font-size: 6.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); font-weight: 600; padding: 0 8px 4px 0; border-bottom: .75px solid var(--ink); }
+.rp-pmt td { padding: 5px 8px 5px 0; border-bottom: .5px solid var(--rule); vertical-align: top; }
+.rp-pmt td.v { font-weight: 700; width: 64px; color: var(--pc); }
+.rp-pmt td.s { width: 92px; white-space: nowrap; }
+.rp-pmt td.s i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; margin-right: 5px; background: var(--pc); }
 .rp h2 { font-size: 11px; font-weight: 650; margin: 18px 0 7px; padding-bottom: 4px; border-bottom: .75px solid var(--rule); }
 .rp h2:first-child { margin-top: 0; }
 .rp h1.rp-join { margin-top: 26px; padding-top: 14px; border-top: .75px solid var(--rule); }
@@ -318,7 +339,10 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 .rp-ccontact { font-size: 7.5px; color: var(--mut); text-align: right; white-space: pre-line; line-height: 1.4; max-width: 220px; }
 .rp-tagline { font-size: 7.5px; color: var(--mut); margin-top: 5px; letter-spacing: .02em; }
 .rp-ctop { position: absolute; left: 42px; right: 42px; top: 128px; }
-.rp-bar { width: 32px; height: 3px; background: var(--acc); margin-bottom: 14px; }
+.rp-bar { width: 44px; height: 4px; background: var(--acc); margin-bottom: 14px; }
+.rp-ctitle { color: var(--dark); }
+.rp-body h1 { color: var(--dark); }
+.rp-cover::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 7px; background: var(--dark); border-top: 3px solid var(--acc); }
 .rp-ctitle { font-size: 27px; line-height: 1.12; font-weight: 650; letter-spacing: -.015em; margin: 0 0 10px; }
 .rp-caddr { font-size: 15px; line-height: 1.3; color: var(--sub); margin: 0 0 18px; }
 .rp-cmeta { display: flex; flex-wrap: wrap; gap: 10px 0; border-top: .75px solid var(--rule); padding-top: 10px; }
@@ -339,6 +363,31 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 .rp-facts li::before { content: ""; position: absolute; left: 0; top: .65em; width: 6px; height: 1.5px; background: var(--acc); }
 .rp-facts b { font-weight: 600; }
 .rp-free { white-space: pre-line; }
+/* findings and recommendation (pages 2 and 3), in the house document style shared with the restoration quote:
+   a dark bar with a spaced capital title over a ruled box; label cells shaded; ruled tables; square bullets. */
+.rp-sect { margin: 0 0 13px; --ln: #B5C4CE; --cell: #EEF3F6; }
+.rp-sbar { background: var(--dark); color: #fff; font-size: 7.4px; font-weight: 700; letter-spacing: .17em; text-transform: uppercase; padding: 6.5px 8px 6px; }
+.rp-sbody { border: .6px solid var(--ln); border-top: 0; padding: 8px 9px 8px; font-size: 9px; line-height: 1.5; }
+.rp-sbody p { margin: 0 0 5px; } .rp-sbody p:last-child { margin: 0; }
+.rp-snone { color: var(--mut); }
+.rp .rp-sect table { width: 100%; border-collapse: collapse; font-size: 8.7px; line-height: 1.4; }
+.rp .rp-sect td, .rp .rp-sect th { border: .6px solid var(--ln); padding: 5.5px 7px; vertical-align: top; text-align: left; }
+.rp .rp-sect th { background: var(--cell); color: var(--sub); font-size: 7.6px; font-weight: 700; letter-spacing: 0; text-transform: none; }
+.rp .rp-sect td.n, .rp .rp-sect th.n { text-align: right; white-space: nowrap; }
+.rp .rp-sect td.k { background: var(--cell); color: var(--sub); font-size: 7.6px; font-weight: 700; width: 78px; }
+.rp .rp-sect table.rp-kv td { width: 177px; } .rp .rp-sect table.rp-kv td.k { width: 78px; }
+.rp-sect b { font-weight: 700; color: var(--ink); }
+.rp-sdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px; vertical-align: .5px; }
+.rp-snote { border: .6px solid var(--ln); border-top: 0; padding: 5px 8px; font-size: 7.8px; color: var(--sub); }
+.rp-sq { list-style: none; margin: 0; padding: 0; }
+.rp-sq li { position: relative; padding-left: 13px; margin: 0 0 4.5px; } .rp-sq li:last-child { margin: 0; }
+.rp-sq li::before { content: ""; position: absolute; left: 1px; top: .5em; width: 4.2px; height: 4.2px; background: var(--acc); }
+.rp-sdry { display: flex; border: .6px solid var(--ln); border-top: 0; }
+.rp-splan { flex: none; width: 228px; padding: 9px 7px 6px; box-sizing: border-box; border-right: .6px solid var(--ln); text-align: center; }
+.rp-sdry > div:last-child { flex: 1; min-width: 0; }
+.rp .rp-sdry table td, .rp .rp-sdry table th { border-left: 0; border-top: 0; } .rp .rp-sdry table td:last-child, .rp .rp-sdry table th:last-child { border-right: 0; }
+.rp-sdry .rp-snote { border: 0; }
+.rp-equip h2 { font-size: 10.5px; color: var(--dark); margin: 16px 0 6px; }
 
 /* figures, legends */
 .rp-fig { display: flex; justify-content: center; margin: 0 0 10px; }
@@ -364,7 +413,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 .rp-qtotal b { display: block; font-size: 6.8px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mut); margin-bottom: 3px; }
 .rp-qtotal .v { font-size: 19px; font-weight: 650; letter-spacing: -.01em; line-height: 1.1; }
 .rp-qtotal .s { font-size: 7.4px; color: var(--mut); margin-top: 4px; }
-.rp-qtotal a { color: var(--acc); }
+.rp-qtotal a { color: var(--dark); }
 .rp-qsec { margin-top: 18px; }
 .rp-qsec h2 { margin-bottom: 8px; }
 .rp-qd { width: 330px; }
@@ -439,7 +488,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 .rp tfoot td { font-weight: 600; border-bottom: 0; border-top: .75px solid var(--ink); }
 .rp tfoot tr + tr td { border-top: 0; padding-top: 1px; }
 .rp-ref { font-weight: 700; }
-.rp a.rp-pref { color: var(--acc); font-weight: 600; white-space: nowrap; }
+.rp a.rp-pref { color: var(--dark); font-weight: 600; white-space: nowrap; }
 .rp-dot { display: inline-block; width: 5.4px; height: 5.4px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
 .rp-dot.dry { background: #2e7d4f; } .rp-dot.elevated { background: #c98a0b; } .rp-dot.wet { background: #c0392b; } .rp-dot.ref { background: #fff; border: 1.2px solid #6b7280; } .rp-dot.none { background: #c3c7d0; }
 
@@ -477,7 +526,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 .rp-quote svg { flex: none; margin-top: 1px; }
 .rp-quote small { font-style: normal; color: var(--mut); font-size: 7.5px; }
 .rp-back { position: absolute; right: 0; bottom: 0; font-size: 7.8px; }
-.rp-back a { color: var(--acc); font-weight: 600; }
+.rp-back a { color: var(--dark); font-weight: 600; }
 .rp-card.tight .rp-ctext { font-size: 8px; line-height: 1.35; }
 .rp-card.solo .rp-ctext { font-size: 9.5px; }
 
@@ -1171,7 +1220,7 @@ const HW = WALL_T / 2;
 const SNAP_WALL_M = 0.3;       // manual readings and sources this close to a wall snap onto it
 const LINE_SNAP_M = 0.05;      // moisture-line points drawn on an elevation snap their height to 50 mm
 const STORAGE_KEY = 'securescan.plan';
-const FONT = "-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif";
+const FONT = "'Helvetica Neue', Helvetica, Arial, sans-serif";   // SecureWorks brand type (secureworks-ux shared/brand.js)
 const C = {
   wall: '#5b5f7b', ink: '#1f2330', dim: '#2a2d36', muted: '#6b7080', furn: '#a9adbb',
   water: '#2f6fb3', waterDark: '#1f4f86', removal: '#c0392b', removalDark: '#9b2b20',
@@ -1522,6 +1571,7 @@ function normaliseDoc(doc) {
   const m = doc.markup;
   for (const k of ['sources', 'affected', 'removals', 'readings']) if (!Array.isArray(m[k])) m[k] = [];
   for (const k of ['sources', 'affected', 'removals', 'readings']) m[k] = m[k].filter(x => x && typeof x === 'object');
+  if (m.photoMarkups != null && !Array.isArray(m.photoMarkups)) delete m.photoMarkups;
   // floor-finish thresholds written by mistake under markup.thresholds (the moisture bands): move them
   if (Array.isArray(m.thresholds)) {
     const moved = m.thresholds.filter(t => t && typeof t === 'object');
@@ -1673,6 +1723,10 @@ const fmtM = m => m.toFixed(2) + ' m';
 const fmtArea = a => a.toFixed(1) + ' m²';
 const removalLen = (x, w) => Math.abs((x.t1 ?? 1) - (x.t0 ?? 0)) * w.L;
 function removalHeightM(x, w) { return x.item === 'flooring' ? 0 : Math.min(Math.max(0, Number(x.heightMm) || 0) / 1000, w.h); }
+/* A strip that starts above the floor (fromMm, e.g. a band high on the wall): where it starts, and how tall the band is. */
+function removalBaseM(x, w) { return x.item === 'flooring' ? 0 : Math.min(Math.max(0, Number(x.fromMm) || 0) / 1000, removalHeightM(x, w)); }
+function removalBandM(x, w) { return removalHeightM(x, w) - removalBaseM(x, w); }
+const removalSpan = x => { const a = Number(x.fromMm) || 0, b = Number(x.heightMm) || 0; return a > 0 && b > a ? `${a} to ${b} mm` : `${b} mm`; };
 const roomAt = (geo, p) => geo.rooms.find(r => pointInPolygon(p, r.poly)) || null;
 const roomName = r => (r && r.src.name) || 'Room';
 const STATUS_RANK = { none: 0, ref: 0, dry: 0, elevated: 1, wet: 2 };
@@ -2207,7 +2261,7 @@ function renderPlan(doc, geo, opt) {
     const L = (t1 - t0) * w.L, item = ITEMS[x.item] ? x.item : 'other';
     const l1 = 'Remove ' + ITEMS[item].label.toLowerCase();
     const hmm = Number(x.heightMm) || 0;
-    const l2 = fmtM(L) + (item !== 'flooring' && hmm > 0 ? ' · ' + hmm + ' mm' : '');
+    const l2 = fmtM(L) + (item !== 'flooring' && hmm > 0 ? ' · ' + removalSpan(x) : '');
     const TK = Math.min(PK, 1.35), RF = 10.5 * TK, bw = Math.max(textW(l1, RF, true), textW(l2, RF)) + 12, bh = 31 * TK;
     const cands = [];
     for (const sgn of [-1, 1]) for (const off of [0.42, 0.75, 1.1]) for (const t of [tm, (t0 + tm) / 2, (tm + t1) / 2]) cands.push(S(add(lerp(w.a, w.b, t), mul(into, sgn * (HW + off)))));
@@ -2302,10 +2356,13 @@ function airflowSVG(pos, dir, S, poly) {
     const t = cross(sub(a, pos), e) / den, s = cross(sub(a, pos), u) / den;
     if (t > 0 && s >= 0 && s <= 1) reach = Math.min(reach, t - HW - 0.04);
   }
-  const at = (v, l) => S(add(pos, mul(v, l))), a0 = 0.3, L1 = Math.max(0.5, reach), fan = [at(rot(u, a0), 0.32), at(rot(u, a0), L1), at(u, L1 * 1.04), at(rot(u, -a0), L1), at(rot(u, -a0), 0.32)];
-  const p0 = at(u, 0.34), p1 = at(u, L1 * 0.98);
-  return `<g class="airflow"><path d="${pathD(fan)}" fill="${C.equip}" fill-opacity=".07" stroke="${C.equip}" stroke-opacity=".35" stroke-width=".7" stroke-dasharray="3 2"/>` +
-    `<path d="M${f1(p0[0])} ${f1(p0[1])}L${f1(p1[0])} ${f1(p1[1])}" stroke="${C.equip}" stroke-width="1.1" stroke-opacity=".8"/>${arrowHead(p0, p1, C.equip)}</g>`;
+  // a broad, soft fan: the general way the air goes, not a line to a spot
+  const at = (v, l) => S(add(pos, mul(v, l))), a0 = 0.7, L1 = Math.min(1.05, Math.max(0.55, reach)), fan = [at(rot(u, a0), 0.3)];
+  for (let i = 0; i <= 8; i++) fan.push(at(rot(u, a0 - 2 * a0 * i / 8), L1));
+  fan.push(at(rot(u, -a0), 0.3));
+  const p0 = at(u, 0.36), p1 = at(u, Math.min(0.62, L1 * 0.6));
+  return `<g class="airflow"><path d="${pathD(fan)}" fill="${C.equip}" fill-opacity=".1"/>` +
+    `<path d="M${f1(p0[0])} ${f1(p0[1])}L${f1(p1[0])} ${f1(p1[1])}" stroke="${C.equip}" stroke-width=".9" stroke-opacity=".55"/><g opacity=".6">${arrowHead(p0, p1, C.equip)}</g></g>`;
 }
 function trendGlyph(x, y, t, k = 1) {
   const col = t === 'down' ? C.dry : t === 'up' ? C.wet : C.muted, r = 5.6 * k;
@@ -2561,7 +2618,7 @@ function elevationBlock(e, doc, geo) {
   const removalLabels = () => rems.forEach(({ x, t0, t1, hM }) => {
     const xa = Math.min(X(t0 * L), X(t1 * L)), xb = Math.max(X(t0 * L), X(t1 * L)), yt = Y(Math.max(hM, 0.03));
     const item = ITEMS[x.item] ? x.item : 'other', hmm = Number(x.heightMm) || 0;
-    const l1 = (remRef.has(x.id) ? remRef.get(x.id) + ' · ' : '') + 'Remove ' + ITEMS[item].label.toLowerCase(), l2 = item !== 'flooring' && hmm > 0 ? 'to ' + hmm + ' mm' : '';
+    const l1 = (remRef.has(x.id) ? remRef.get(x.id) + ' · ' : '') + 'Remove ' + ITEMS[item].label.toLowerCase(), l2 = item !== 'flooring' && hmm > 0 ? ((Number(x.fromMm) || 0) > 0 ? 'from ' + removalSpan(x) : 'to ' + hmm + ' mm') : '';
     const one = l1 + (l2 ? ' ' + l2 : ''), twoLines = textW(one, 11, true) + 6 > Math.max(xb - xa, 120);
     const lines = twoLines && l2 ? [l1, l2] : [one];
     const lw = Math.max(...lines.map(t => textW(t, 11, true))) + 6, lh = lines.length * 13 + 2;
@@ -3366,6 +3423,22 @@ function renderCut(doc, geo, opt = {}) {
     return { ...pn, c0, c: c0.slice(), u };
   });
   spreadPins(pinList, 2 * R + (dots ? 0.6 : 1));
+  // a wall too short for its pins in one line: keep them on the wall, in rows stepping towards the viewer
+  { const minD = 2 * R + (dots ? 0.6 : 1), byWall = new Map();
+    for (const pn of pinList) if (pn.w && pn.u) { if (!byWall.has(pn.w)) byWall.set(pn.w, []); byWall.get(pn.w).push(pn); }
+    for (const [w, g] of byWall) {
+      const a = S(w.a, 0), b = S(w.b, 0), Lw = len(sub(b, a)); if (Lw < 1) continue; const u = mul(sub(b, a), 1 / Lw);
+      const ts = g.map(pn => dot(sub(pn.c, a), u));
+      if (Math.min(...ts) >= R - 0.5 && Math.max(...ts) <= Lw - R + 0.5) continue;
+      const cap = Math.max(1, Math.floor((Lw - 2 * R) / minD) + 1), rows = Math.ceil(g.length / cap);
+      let v = [-u[1], u[0]]; if (v[1] < 0) v = mul(v, -1);
+      const sorted = g.slice().sort((p, q2) => dot(sub(p.c0, a), u) - dot(sub(q2.c0, a), u));
+      const per = Math.ceil(sorted.length / rows);
+      sorted.forEach((pn, i) => { const r = i % rows, k2 = Math.floor(i / rows), n = Math.ceil((sorted.length - r) / rows);
+        const base = dot(sub(pn.c0, a), u), t = Math.min(Lw - R, Math.max(R, per > 1 ? R + k2 * (Lw - 2 * R) / (per - 1) : base));
+        const off = dot(sub(pn.c0, a), v);
+        pn.c = add(add(a, mul(u, t)), mul(v, off + r * minD)); });
+    } }
   // pins spread past the edge of the drawing: draw it a little smaller
   if ((opt.shrink || 1) > 0.6 && pinList.some(pn => pn.c[0] < R + 1 || pn.c[0] > W - R - 1 || pn.c[1] < R + 1 || pn.c[1] > Hh - R - 1)) return renderCut(doc, geo, { ...opt, shrink: (opt.shrink || 1) * 0.9 });
   for (const pn of pinList) placer.add(boxAt(pn.c[0], pn.c[1], 2 * R + 2, 2 * R + 2));
@@ -4787,7 +4860,7 @@ function openRemovalSheet(orig, isNew) {
   if (!w) return;
   const Lr = removalLen(x, w), fullMm = Math.round(w.h * 1000);
   const areaTxt = el('div', { class: 'note' });
-  const upd = () => { const a = Lr * removalHeightM(x, w); areaTxt.textContent = a > 0 ? `${fmtM(Lr)} × ${Math.round(removalHeightM(x, w) * 1000)} mm = ${a.toFixed(2)} m²` : `${fmtM(Lr)} lineal`; };
+  const upd = () => { const a = Lr * removalBandM(x, w); areaTxt.textContent = a > 0 ? `${fmtM(Lr)} × ${Math.round(removalHeightM(x, w) * 1000)} mm = ${a.toFixed(2)} m²` : `${fmtM(Lr)} lineal`; };
   const customIn = el('input', { type: 'text', inputmode: 'numeric', placeholder: 'mm', value: [...REMOVAL_MM_CHIPS, fullMm].includes(x.heightMm) ? '' : String(x.heightMm ?? '') });
   let heightTouched = false;   // until the height is set in this sheet, picking an item applies its default height
   const hChips = chips(REMOVAL_MM_CHIPS.map(v => ({ label: String(v), value: v })).concat([{ label: 'Full height', value: fullMm }]), x.heightMm, v => { x.heightMm = v; customIn.value = ''; heightTouched = true; upd(); });
@@ -5171,7 +5244,7 @@ function autoScope(doc, geo) {
   for (const x of m.removals) {
     const w = geo.wallById.get(x.wallId); if (!w) continue;
     const item = ITEMS[x.item] ? x.item : 'other', t = totals.get(item) || { lm: 0, m2: 0, refs: [] }, Lr = removalLen(x, w);
-    t.lm += Lr; t.m2 += Lr * removalHeightM(x, w); t.refs.push(x.id); totals.set(item, t);
+    t.lm += Lr; t.m2 += Lr * removalBandM(x, w); t.refs.push(x.id); totals.set(item, t);
   }
   // linings by area; skirting, cabinetry and flooring by the lineal metre, as they are priced
   for (const [item, t] of totals) { const area = (item === 'plasterboard' || item === 'other') && t.m2 > 0; out.push({ auto: 'removal:' + item, desc: 'Remove ' + ITEMS[item].label.toLowerCase(), qty: round2(area ? t.m2 : t.lm), unit: area ? 'm²' : 'lm', days: null, refs: t.refs }); }
@@ -5717,9 +5790,12 @@ const RP_W = 595, RP_H = 842, RP_CW = 511, RP_BODY_H = 726;
 const NET_RW = 640;
 const BRAND_KEY = 'securescan.brand';
 const ACCENTS = ['#1f4e79', '#2b3a55', '#1d5c4d', '#6d2e46', '#4a4458', '#7a5c1e'];
-const BRAND_DEFAULT = { name: 'SecureWorks WA', tagline: '', accent: '#1f4e79', logo: '', contact: '' };
+/* SecureWorks Group brand (secureworks-ux shared/brand.js): the logo, orange #F15A29, dark #293C46, mid #4C6A7C. */
+const SW_LOGO = 'data:image/png;base64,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';
+const BRAND_DEFAULT = { name: 'SecureWorks Group', tagline: '', accent: '#F15A29', logo: SW_LOGO, contact: '' };
 const REPORT_DEFAULT = { title: 'Water Damage Assessment', type: 'auto', preparedBy: '', preparedFor: '', claimRef: '', summary: '', recommendations: '',
-  include: { isometric: true, unfoldedRooms: false, roomPages: true, notes: true, readingsTable: true, method: true, quotation: false } };
+  indicativeRemovals: false,
+  include: { isometric: true, unfoldedRooms: false, roomPages: true, elevations: true, notes: true, readingsTable: true, method: true, quotation: false } };
 function rememberedBrand() { try { const b = JSON.parse(localStorage.getItem(BRAND_KEY) || 'null'); return b && typeof b === 'object' ? b : null; } catch (e) { return null; } }
 function rememberBrand(b) { try { localStorage.setItem(BRAND_KEY, JSON.stringify(b)); } catch (e) { toast('Could not remember the logo on this device (storage full?)'); } }
 /* The brand in use: the document's own, else the one remembered on this device (standalone), else the defaults. */
@@ -5736,8 +5812,24 @@ function reportOf(doc) {
   const out = { ...REPORT_DEFAULT, include: { ...REPORT_DEFAULT.include } };
   for (const k of ['title', 'type', 'preparedBy', 'preparedFor', 'claimRef', 'summary', 'recommendations']) if (typeof r[k] === 'string') out[k] = r[k];
   if (!out.title.trim()) out.title = REPORT_DEFAULT.title;
+  if (typeof r.indicativeRemovals === 'boolean') out.indicativeRemovals = r.indicativeRemovals;
+  out.findings = normFindings(r.findings);
   if (r.include && typeof r.include === 'object') for (const k of Object.keys(out.include)) if (typeof r.include[k] === 'boolean') out.include[k] = r.include[k];
   return out;
+}
+/* report.findings: the structured page 2 of every report (docs/REPORT-TEMPLATE.md). Fixed fields, fixed order:
+   cause {title, text, status: confirmed | reported | unconfirmed}, found [{area, text, readings}],
+   affected [{area, material, extent}], recommend [{step, text, by}], excluded [text], open [text],
+   programme [{when, text}], dryingDays, quoteRef. Null when the report has none (the older summary page is used). */
+const CAUSE_STATUS = { confirmed: ['Confirmed', '#2e7d4f'], reported: ['Reported, not confirmed', '#b7791f'], unconfirmed: ['Not confirmed', '#7C8B95'] };
+function normFindings(f) {
+  if (!f || typeof f !== 'object') return null;
+  const str = v => typeof v === 'string' ? v.trim() : '', rows = (a, keys) => (Array.isArray(a) ? a : []).map(x => x && typeof x === 'object' ? Object.fromEntries(keys.map(k => [k, str(x[k])])) : null).filter(x => x && keys.some(k => x[k]));
+  const list = a => (Array.isArray(a) ? a : []).map(str).filter(Boolean), c = f.cause && typeof f.cause === 'object' ? f.cause : {};
+  return { cause: { title: str(c.title), text: str(c.text), status: CAUSE_STATUS[c.status] ? c.status : 'unconfirmed' },
+    found: rows(f.found, ['area', 'text', 'readings']), affected: rows(f.affected, ['area', 'material', 'extent']), recommend: rows(f.recommend, ['step', 'text', 'by']),
+    excluded: list(f.excluded), open: list(f.open), programme: rows(f.programme, ['when', 'text']),
+    dryingDays: Number.isFinite(+f.dryingDays) && +f.dryingDays > 0 ? +f.dryingDays : null, quoteRef: str(f.quoteRef) };
 }
 /* Pixel size of an embedded JPEG / PNG / GIF / WebP without decoding it. */
 function imageSize(url) {
@@ -6112,6 +6204,133 @@ const REPORT_TITLES = { initial: 'Water Damage Assessment', monitoring: 'Drying 
 const REPORT_KINDS = { quote: 'quote', scope: 'scope', inspection: 'initial', initial: 'initial', monitoring: 'monitoring', final: 'final' };
 /* false on a crew phone: no rates, amounts or totals anywhere; a quote becomes the scope of works */
 let pricesVisible = true;
+/* ---------- Marked-up photos (markup.photoMarkups): the marks drawn on the site photo itself ----------
+   One entry: { id, title, caption, room, hero, photo (data URL), size: [w, h] (pixels of the photo),
+     shapes: [ { type: 'zone', kind: 'removal' | 'moisture', points: [[x, y], ...] },
+               { type: 'line', kind: 'cut' | 'tide', points: [[x, y], ...], label, labelT },
+               { type: 'measure', a: [x, y], b: [x, y], label },
+               { type: 'tag', at: [x, y], value, text, status: 'wet' | 'elevated' | 'dry' | 'source' | 'note', label: [x, y] } ] }
+   Every point is a fraction of the photo (0..1 across, 0..1 down), so the marks hold at any size. The app writes these
+   from its AR view; by hand they are placed on the photo. Spec: docs/PHOTO-MARKUP.md. */
+const photoMarkupsOf = m => (m && Array.isArray(m.photoMarkups) ? m.photoMarkups : []).filter(x => x && typeof x.photo === 'string' && Array.isArray(x.size) && x.size[0] > 0 && x.size[1] > 0 && Array.isArray(x.shapes));
+const PM_STATUS = { wet: ['#c0392b', 'Wet'], elevated: ['#c98a0b', 'Elevated'], dry: ['#2e7d4f', 'Dry'], source: ['#2f6fb3', 'Water source'], cut: ['#9b2b20', 'Cut line'], tide: ['#1f4f86', 'Moisture height'], note: ['#30364a', ''] };
+function photoMarkupSVG(pm, maxW, maxH, uid) {
+  const a = pm.size[0] / pm.size[1], w = Math.min(maxW, maxH * a), h = w / a, k = Math.max(0.78, Math.min(1.25, w / 511));
+  const P = q => [q[0] * w, q[1] * h], isP = q => Array.isArray(q) && q.length === 2 && isFinite(q[0]) && isFinite(q[1]);
+  const d = pts => pts.map((q, i) => (i ? 'L' : 'M') + f1(q[0]) + ' ' + f1(q[1])).join('');
+  const tw = (t, fs, bold) => String(t).length * fs * (bold ? 0.6 : 0.53);
+  const id = 'pm' + uid, shapes = pm.shapes.filter(x => x && typeof x === 'object');
+  let zones = '', lines = '', top = '', defsX = '', zi = 0, softAny = false;
+  for (const z of shapes.filter(x => x.type === 'zone' && Array.isArray(x.points) && x.points.filter(isP).length >= 3)) {
+    const pts = z.points.filter(isP).map(P), rem = z.kind !== 'moisture', col = rem ? C.removal : C.water, soft = rem && z.exact !== true;
+    if (soft) {      // a proposed strip-out is indicative: a soft-edged area, no hard outline to be held to
+      const mi = id + 'm' + (zi++);
+      defsX += `<mask id="${mi}" maskUnits="userSpaceOnUse" x="0" y="0" width="${f1(w)}" height="${f1(h)}"><path d="${d(pts)}Z" fill="#fff" stroke="#fff" stroke-width="${f1(6 * k)}" stroke-linejoin="round" filter="url(#${id}b)"/></mask>`;
+      zones += `<g mask="url(#${mi})"><rect width="${f1(w)}" height="${f1(h)}" fill="${col}" fill-opacity=".3"/><rect width="${f1(w)}" height="${f1(h)}" fill="url(#${id}h)"/></g>`;
+      softAny = true;
+      continue;
+    }
+    zones += `<path d="${d(pts)}Z" fill="${col}" fill-opacity="${rem ? 0.16 : 0.26}"/>` + (rem ? `<path d="${d(pts)}Z" fill="url(#${id}h)"/>` : '') +
+      `<path d="${d(pts)}Z" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="${f1(2.6 * k)}" stroke-linejoin="round"/><path d="${d(pts)}Z" fill="none" stroke="${col}" stroke-width="${f1(1.2 * k)}" stroke-linejoin="round"/>`;
+  }
+  const chip = (c, text, col, fs) => { const cw = tw(text, fs, true) + 12 * k, ch = fs + 7 * k;
+    return { w: cw, h: ch, svg: `<g filter="url(#${id}s)"><rect x="${f1(c[0] - cw / 2)}" y="${f1(c[1] - ch / 2)}" width="${f1(cw)}" height="${f1(ch)}" rx="${f1(ch / 2)}" fill="${col}"/></g><text x="${f1(c[0])}" y="${f1(c[1] + fs * 0.35)}" text-anchor="middle" font-size="${f1(fs)}" font-weight="700" fill="#fff" letter-spacing=".1">${esc(text)}</text>` }; };
+  const boxes = [];
+  for (const l of shapes.filter(x => x.type === 'line' && Array.isArray(x.points) && x.points.filter(isP).length >= 2)) {
+    const pts = l.points.filter(isP).map(P), cut = l.kind !== 'tide', col = cut ? C.removal : C.water;
+    lines += `<path d="${d(pts)}" fill="none" stroke="#fff" stroke-width="${f1(4.2 * k)}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d(pts)}" fill="none" stroke="${col}" stroke-width="${f1(2 * k)}" stroke-linecap="round" stroke-linejoin="round"${cut ? ` stroke-dasharray="${f1(7 * k)} ${f1(5 * k)}"` : ''}/>`;
+    if (l.label) { let L = 0; const seg = pts.slice(1).map((q, i) => { const s2 = Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]); L += s2; return s2; });
+      let t = (l.labelT == null ? 0.5 : l.labelT) * L, c = pts[0];
+      for (let i = 0; i < seg.length; i++) { if (t <= seg[i] || i === seg.length - 1) { const u = seg[i] ? Math.min(1, t / seg[i]) : 0; c = [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * u, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * u]; break; } t -= seg[i]; }
+      const cp = chip(c, l.label, cut ? C.removalDark : C.waterDark, 8.6 * k); top += cp.svg; boxes.push([c[0] - cp.w / 2, c[1] - cp.h / 2, cp.w, cp.h]); }
+  }
+  for (const ms of shapes.filter(x => x.type === 'measure' && isP(x.a) && isP(x.b))) {
+    const A = P(ms.a), B = P(ms.b), L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, n = [-(B[1] - A[1]) / L * 5 * k, (B[0] - A[0]) / L * 5 * k];
+    const pth = `M${f1(A[0])} ${f1(A[1])}L${f1(B[0])} ${f1(B[1])}M${f1(A[0] - n[0])} ${f1(A[1] - n[1])}L${f1(A[0] + n[0])} ${f1(A[1] + n[1])}M${f1(B[0] - n[0])} ${f1(B[1] - n[1])}L${f1(B[0] + n[0])} ${f1(B[1] + n[1])}`;
+    lines += `<path d="${pth}" fill="none" stroke="#fff" stroke-width="${f1(3.6 * k)}" stroke-linecap="round"/><path d="${pth}" fill="none" stroke="${C.ink}" stroke-width="${f1(1.4 * k)}" stroke-linecap="round"/>`;
+    if (ms.label) { const c = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], cp = chip(c, ms.label, C.ink, 8.6 * k); top += cp.svg; boxes.push([c[0] - cp.w / 2, c[1] - cp.h / 2, cp.w, cp.h]); }
+  }
+  // callouts: a ring on the spot, a leader, and a card with the value and what it is
+  const tags = shapes.filter(x => x.type === 'tag' && isP(x.at)), anchors = tags.map(t => P(t.at));
+  const hit = (b, o) => b[0] < o[0] + o[2] + 4 && o[0] < b[0] + b[2] + 4 && b[1] < o[1] + o[3] + 4 && o[1] < b[1] + b[3] + 4;
+  tags.forEach((t, ti) => {
+    const [col, word] = PM_STATUS[t.status] || PM_STATUS.note, A = anchors[ti];
+    const v = t.value == null ? '' : String(t.value), sub = [word, t.text].filter(Boolean).join(' · ');
+    const fv = 12.5 * k, fs2 = 7.6 * k, padX = 8 * k, cw = Math.max(v ? tw(v, fv, true) + (word ? 0 : 0) : 0, tw(sub, fs2)) + 2 * padX + 3 * k, ch = (v ? fv + 3 * k : 0) + (sub ? fs2 + 4 * k : 0) + 8 * k;
+    let best = null;
+    if (isP(t.label)) { const c = P(t.label); best = [c[0] - cw / 2, c[1] - ch / 2, cw, ch]; }
+    else {
+      let bs = 1e9;
+      for (const r of [44, 62, 84, 110]) for (let ai = 0; ai < 16; ai++) {
+        const ang = ai * Math.PI / 8, c = [A[0] + Math.cos(ang) * r * k * 1.25, A[1] + Math.sin(ang) * r * k], b = [c[0] - cw / 2, c[1] - ch / 2, cw, ch];
+        let sc = r * 0.5 + (b[0] < 6 || b[1] < 6 || b[0] + cw > w - 6 || b[1] + ch > h - 6 ? 1e6 : 0);
+        for (const o of boxes) if (hit(b, o)) sc += 1e5;
+        anchors.forEach((q, qi) => { if (q[0] > b[0] - 8 && q[0] < b[0] + cw + 8 && q[1] > b[1] - 8 && q[1] < b[1] + ch + 8) sc += qi === ti ? 1e5 : 5e4; });
+        if (sc < bs) { bs = sc; best = b; }
+      }
+    }
+    boxes.push(best);
+    const cx = best[0] + cw / 2, cy = best[1] + ch / 2, ex = Math.max(best[0], Math.min(best[0] + cw, A[0])), ey = Math.max(best[1], Math.min(best[1] + ch, A[1]));
+    top += `<path d="M${f1(A[0])} ${f1(A[1])}L${f1(ex)} ${f1(ey)}" stroke="#fff" stroke-width="${f1(3.4 * k)}" stroke-linecap="round"/><path d="M${f1(A[0])} ${f1(A[1])}L${f1(ex)} ${f1(ey)}" stroke="${col}" stroke-width="${f1(1.5 * k)}" stroke-linecap="round"/>` +
+      `<circle cx="${f1(A[0])}" cy="${f1(A[1])}" r="${f1(6.2 * k)}" fill="${col}" fill-opacity=".22" stroke="#fff" stroke-width="${f1(2.6 * k)}"/><circle cx="${f1(A[0])}" cy="${f1(A[1])}" r="${f1(6.2 * k)}" fill="none" stroke="${col}" stroke-width="${f1(1.5 * k)}"/><circle cx="${f1(A[0])}" cy="${f1(A[1])}" r="${f1(1.9 * k)}" fill="${col}"/>` +
+      `<g filter="url(#${id}s)"><rect x="${f1(best[0])}" y="${f1(best[1])}" width="${f1(cw)}" height="${f1(ch)}" rx="${f1(5 * k)}" fill="#fff"/></g><rect x="${f1(best[0])}" y="${f1(best[1])}" width="${f1(3 * k)}" height="${f1(ch)}" fill="${col}" clip-path="url(#${id}c${ti})"/>` +
+      `<clipPath id="${id}c${ti}"><rect x="${f1(best[0])}" y="${f1(best[1])}" width="${f1(cw)}" height="${f1(ch)}" rx="${f1(5 * k)}"/></clipPath>` +
+      (v ? `<text x="${f1(best[0] + padX + 2 * k)}" y="${f1(best[1] + 5 * k + fv * 0.82)}" font-size="${f1(fv)}" font-weight="700" fill="${col}">${esc(v)}</text>` : '') +
+      (sub ? `<text x="${f1(best[0] + padX + 2 * k)}" y="${f1(best[1] + ch - 6 * k)}" font-size="${f1(fs2)}" font-weight="500" fill="${C.ink}">${esc(sub)}</text>` : '');
+    void cx; void cy;
+  });
+  const body = `<defs><clipPath id="${id}r"><rect width="${f1(w)}" height="${f1(h)}" rx="7"/></clipPath>` +
+    `<pattern id="${id}h" width="${f1(9 * k)}" height="${f1(9 * k)}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${f1(1.1 * k)}" height="${f1(9 * k)}" fill="#fff" fill-opacity=".5"/></pattern>` +
+    `<filter id="${id}s" x="-20%" y="-40%" width="140%" height="190%"><feDropShadow dx="0" dy="${f1(1.2 * k)}" stdDeviation="${f1(1.8 * k)}" flood-color="#0b1020" flood-opacity=".32"/></filter><filter id="${id}b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="${f1(Math.max(10, Math.min(w, h) * 0.045))}"/></filter>${defsX}</defs>` +
+    `<g clip-path="url(#${id}r)"><g class="rp-pmbase"><image href="${esc(pm.photo)}" width="${f1(w)}" height="${f1(h)}" preserveAspectRatio="none"/>${zones}</g>${lines}</g>${top}<rect x=".25" y=".25" width="${f1(w - 0.5)}" height="${f1(h - 0.5)}" rx="7" fill="none" stroke="#1f2330" stroke-opacity=".28" stroke-width=".5"/>`;
+  const kinds = new Set(shapes.map(x => x.type === 'zone' ? (x.kind === 'moisture' ? 'moisture' : 'removal') : x.type === 'line' ? (x.kind === 'tide' ? 'tide' : 'cut') : x.type === 'tag' ? 'tag:' + (PM_STATUS[x.status] ? x.status : 'note') : ''));
+  if (softAny) kinds.add('soft');
+  return { w, h, body, kinds, svg: `<svg class="rp-pmsvg" width="${f1(w)}" height="${f1(h)}" viewBox="0 0 ${f1(w)} ${f1(h)}" font-family="${FONT}">${body}</svg>` };
+}
+/* Bake each marked-up photo's soft zones into the photo itself (one flat JPEG). Soft zones use SVG masks and a blur,
+   which PDF viewers draw differently (iOS drops the mask and floods the photo); a PDF must be made from the flattened
+   report. Works on any document or element holding svg.rp-pmsvg; returns how many were flattened. */
+async function flattenPhotoMarkups(root, scale) {
+  root = root || document; scale = scale || 3; let n = 0;
+  for (const svg of root.querySelectorAll('svg.rp-pmsvg')) {
+    const base = svg.querySelector('g.rp-pmbase'), defs = svg.querySelector('defs');
+    const deShadow = () => {
+    // drop shadows are filters too: swap them for a hairline so the PDF holds no soft masks at all
+    svg.querySelectorAll('[filter]').forEach(g => { if (g.closest('mask, defs')) return; g.removeAttribute('filter'); const r = g.querySelector('rect'); if (r && !r.getAttribute('stroke')) { r.setAttribute('stroke', '#1f2330'); r.setAttribute('stroke-opacity', '.3'); r.setAttribute('stroke-width', '.6'); } });
+    svg.querySelectorAll('filter').forEach(f => { if (!f.querySelector('feGaussianBlur')) f.remove(); });
+    };
+    if (!base || !svg.querySelector('mask')) { deShadow(); continue; }
+    const vb = (svg.getAttribute('viewBox') || '').split(/\s+/).map(Number), W = vb[2], H = vb[3];
+    if (!(W > 0 && H > 0)) continue;
+    const ser = new XMLSerializer(), src = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(W * scale)}" height="${Math.round(H * scale)}" viewBox="0 0 ${W} ${H}">${defs ? ser.serializeToString(defs) : ''}${ser.serializeToString(base)}</svg>`;
+    const img = new Image();
+    await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('marked-up photo could not be flattened')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src); });
+    const cv = document.createElement('canvas'); cv.width = Math.round(W * scale); cv.height = Math.round(H * scale);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    const flat = svg.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'image');
+    flat.setAttribute('href', cv.toDataURL('image/jpeg', 0.88)); flat.setAttribute('width', W); flat.setAttribute('height', H); flat.setAttribute('preserveAspectRatio', 'none');
+    base.replaceChildren(flat);
+    svg.querySelectorAll('mask').forEach(m => m.remove());
+    svg.querySelectorAll('filter').forEach(f => { if (f.querySelector('feGaussianBlur')) f.remove(); });
+    deShadow();
+    n++;
+  }
+  return n;
+}
+async function reportHTMLFlat(kind) {
+  const d = new DOMParser().parseFromString(reportHTML(kind), 'text/html');
+  await flattenPhotoMarkups(d);
+  return '<!doctype html>\n' + d.documentElement.outerHTML;
+}
+function photoMarkupKey(kinds) {
+  const sw = (cls, text) => `<span class="rp-pmk"><i class="${cls}"></i>${esc(text)}</span>`, out = [];
+  if (kinds.has('removal')) out.push(sw('z pm-wet', kinds.has('soft') ? 'Strip-out area (indicative)' : 'To be removed'));
+  if (kinds.has('cut') || kinds.has('tag:cut')) out.push(sw('l pm-cut', 'Cut line'));
+  if (kinds.has('moisture')) out.push(sw('z pm-source', 'Moisture found'));
+  if (kinds.has('tide') || kinds.has('tag:tide')) out.push(sw('l s pm-tide', 'Moisture height'));
+  for (const st2 of ['wet', 'elevated', 'dry', 'source']) if (kinds.has('tag:' + st2)) out.push(sw('pm-' + st2, PM_STATUS[st2][1] + (st2 === 'source' ? '' : ' reading')));
+  return out.join('');
+}
 function buildReport(baseDoc, geo, host, vid, kind) {
   const vs = visitsOf(baseDoc), k0 = REPORT_KINDS[kind] || null, k = k0 === 'quote' && !pricesVisible ? 'scope' : k0, works = k === 'quote' || k === 'scope';
   vid = vid && vs.some(v => v.id === vid) ? vid : recVisit(baseDoc);
@@ -6138,7 +6357,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
   host.style.setProperty('--acc', brand.accent);
   const pages = [];
   const addr = doc.address || 'Address not recorded', ref = rep.claimRef || doc.jobRef || '';
-  const wordmark = (h) => brand.logo ? (() => { const sz = imageSize(brand.logo) || { w: 3 * h, h }; const w = Math.min(160, sz.w * h / sz.h), hh = w * sz.h / sz.w; return `<img class="rp-logo" src="${esc(brand.logo)}" width="${f1(w)}" height="${f1(hh)}" alt="${esc(brand.name)}">`; })() : `<div class="rp-word">${esc(brand.name)}</div>`;
+  const wordmark = (h) => brand.logo ? (() => { const sz = imageSize(brand.logo) || { w: 3 * h, h }; const w = Math.min(h > 20 ? 240 : 160, sz.w * h / sz.h), hh = w * sz.h / sz.w; return `<img class="rp-logo" src="${esc(brand.logo)}" width="${f1(w)}" height="${f1(hh)}" alt="${esc(brand.name)}">`; })() : `<div class="rp-word">${esc(brand.name)}</div>`;
   const foot = `<footer class="rp-foot"><span>${esc(addr)}${ref ? ' · ' + esc(ref) : ''}</span><span class="rp-pno"></span></footer>`;
   const head = `<header class="rp-head">${wordmark(16)}<div class="rp-htitle">${esc(rep.title)}</div></header>`;
   const page = (kind, id) => {
@@ -6306,7 +6525,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
       const wallRems = [...new Set(remL)].map(id => m.removals.find(x => x.id === id)).filter(x => x && !isFloorRemoval(x)), floorRems = [...new Set(remL)].map(id => m.removals.find(x => x.id === id)).filter(x => x && isFloorRemoval(x));
       const rooms = list => [...new Set(list.map(x => remInfo(x).room).filter(Boolean).map(roomName))].join(', ');
       const facts = [];
-      if (wallRems.length) { let lm = 0, a = 0; for (const x of wallRems) { const w = geo.wallById.get(x.wallId), L2 = removalLen(x, w); lm += L2; a += L2 * removalHeightM(x, w); } facts.push(['Removal along walls', `${wallRems.length} item${wallRems.length > 1 ? 's' : ''} · ${lm.toFixed(2)} lm${a > 0 ? ' · ' + a.toFixed(2) + ' m²' : ''}`, rooms(wallRems)]); }
+      if (wallRems.length) { let lm = 0, a = 0; for (const x of wallRems) { const w = geo.wallById.get(x.wallId), L2 = removalLen(x, w); lm += L2; a += L2 * removalBandM(x, w); } facts.push(['Removal along walls', `${wallRems.length} item${wallRems.length > 1 ? 's' : ''} · ${lm.toFixed(2)} lm${a > 0 ? ' · ' + a.toFixed(2) + ' m²' : ''}`, rooms(wallRems)]); }
       if (floorRems.length) facts.push(['Flooring lifted', `${floorRems.length} area${floorRems.length > 1 ? 's' : ''} · ${floorRems.reduce((s, x) => s + floorRemovalQty(doc, geo, x).m2, 0).toFixed(2)} m²`, rooms(floorRems)]);
       const eqL = lines.filter(l => l.auto && l.auto.startsWith('equipment:'));
       if (eqL.length) facts.push(['Drying equipment', eqL.map(l => `${fmtQty(l.qty)} ${EQUIP[l.auto.slice(10)] ? EQUIP[l.auto.slice(10)].label.toLowerCase() + (l.qty > 1 ? 's' : '') : l.desc}`).join(', '), (d => `up to ${fmtQty(d)} day${d === 1 ? '' : 's'}`)(Math.max(...eqL.map(l => l.days ?? 1)))]);
@@ -6391,10 +6610,10 @@ function buildReport(baseDoc, geo, host, vid, kind) {
       if (sources.length) keys.push(['Water source', sources[0].x.label || 'Marked', [sources[0].room ? roomName(sources[0].room) : null, sources.length > 1 ? `+${sources.length - 1} more` : null].filter(Boolean).join(' · ')]);
       if (affected.length) keys.push(['Affected area', affTotal.toFixed(1) + ' m²', affRooms.size ? `${affRooms.size} room${affRooms.size > 1 ? 's' : ''}: ${[...affRooms.keys()].map(roomName).join(', ')}` : '']);
       if (readings.length) keys.push(['Moisture readings', String(readings.length), top ? `Highest ${fmtVal(top.x.value)}${top.room ? ' · ' + roomName(top.room) : ''}` : '']);
-      if (rems.length) keys.push(['Removal', remL.toFixed(2) + ' lm', remA > 0 ? remA.toFixed(2) + ' m² of lining' : 'lineal only']);
+      if (rems.length) keys.push(rep.indicativeRemovals ? ['Strip-out', 'About ' + remA.toFixed(1) + ' m²', 'Indicative; final extent set on site'] : ['Removal', remL.toFixed(2) + ' lm', remA > 0 ? remA.toFixed(2) + ' m² of lining' : 'lineal only']);
     }
     sec.insertAdjacentHTML('afterbegin',
-      `<div class="rp-cbrand"><div>${wordmark(30)}${brand.tagline ? `<div class="rp-tagline">${esc(brand.tagline)}</div>` : ''}</div>${brand.contact ? `<div class="rp-ccontact">${esc(brand.contact)}</div>` : ''}</div>` +
+      `<div class="rp-cbrand"><div>${wordmark(38)}${brand.tagline ? `<div class="rp-tagline">${esc(brand.tagline)}</div>` : ''}</div>${brand.contact ? `<div class="rp-ccontact">${esc(brand.contact)}</div>` : ''}</div>` +
       `<div class="rp-ctop"><div class="rp-bar"></div><div class="rp-ctitle">${esc(rep.title)}</div><div class="rp-caddr">${esc(addr)}</div>` +
       (meta.length ? `<div class="rp-cmeta">${meta.map(([k, v]) => `<div><b>${esc(k)}</b>${esc(v)}</div>`).join('')}</div>` : '') + `</div>` +
       `<div class="rp-hero"></div>` +
@@ -6405,7 +6624,13 @@ function buildReport(baseDoc, geo, host, vid, kind) {
     const botY = (keysEl ? keysEl.getBoundingClientRect().top - sec.getBoundingClientRect().top : RP_H - 70) - 22;
     const hero = sec.querySelector('.rp-hero');
     hero.classList.add('rp-heroslot');
-    if (iso3d) {
+    const heroPM = photoMarkupsOf(doc.markup).find(x => x.hero);
+    if (heroPM) {
+      // a marked-up site photo: the real wall, with what was found and what is proposed drawn on it
+      const r = photoMarkupSVG(heroPM, RP_CW, botY - topY, 'cover');
+      hero.innerHTML = r.svg;
+      hero.setAttribute('data-top', f1(topY)); hero.style.top = f1(topY + Math.max(0, (botY - topY - r.h) / 2)) + 'px';
+    } else if (iso3d) {
       // the cutaway, for orientation, when there is something on the walls
       const r = renderCut(doc, geo, { W: RP_CW, H: botY - topY, uid: 'cover', numbers: false, dims: false });
       hero.innerHTML = `<svg class="rp-iso" width="${RP_CW}" height="${f1(r.H)}" viewBox="0 0 ${r.W} ${f1(r.H)}" font-family="${FONT}">${r.body}</svg>`;
@@ -6421,6 +6646,31 @@ function buildReport(baseDoc, geo, host, vid, kind) {
     hero.style.top = f1(topY + Math.max(0, (botY - topY - d.h * kk) / 2)) + 'px';
     }
   }
+
+  /* The equipment page: the drying plan (initial), on site with days running (monitoring), the schedule (final). */
+  const equipPage = () => {
+    const all = equipOf(baseDoc.markup).filter(x => rtype === 'initial' || !isPlanned(x)), shown = rtype === 'final' ? all.filter(x => visitIdx(baseDoc, x.placed || 'v1') <= visitIdx(baseDoc, vid)) : equipOf(doc.markup);
+    if (shown.length) {
+      const title = initial ? 'Drying plan' : rtype === 'final' ? 'Drying equipment' : 'Equipment on site';
+      const body = page('equip', 'p-equip');
+      body.append(frag(`<h1>${title}</h1>`));
+      body.append(frag(`<p class="rp-lede">${initial ? (shown.every(isPlanned) ? 'Proposed drying equipment and where it will sit; nothing is on site yet. The pale fans show the general direction of airflow.' : 'Drying equipment placed on this visit.') : rtype === 'final' ? 'All drying equipment used on this job, with the visits it was placed and removed.' : 'Drying equipment on site at this visit, and days since it was placed.'} Counts: ${esc(equipCounts(shown))}.${shown.some(isPlanned) && !shown.every(isPlanned) ? ' Faint symbols are planned and not yet placed.' : ''}</p>`));
+      const rows = shown.map((x, i) => { const pv = visitById(baseDoc, x.placed || 'v1'), rv = x.removed ? visitById(baseDoc, x.removed) : null, dd = daysOnSite(baseDoc, x, vid);
+        return `<tr><td class="rp-ref">${esc(EQUIP[equipType(x)].code)}</td><td>${esc(EQUIP[equipType(x)].label)}</td><td>${esc(x.label || '—')}</td><td>${esc((roomAt(geo, x.pos) ? roomName(roomAt(geo, x.pos)) : '—'))}</td><td>${isPlanned(x) ? 'Proposed' : `Visit ${pv.n}${visitDayLabel(pv) ? ' · ' + esc(visitDayLabel(pv)) : ''}`}</td><td>${isPlanned(x) ? '—' : rv && visitIdx(baseDoc, rv.id) <= visitIdx(baseDoc, vid) ? `Visit ${rv.n}${visitDayLabel(rv) ? ' · ' + esc(visitDayLabel(rv)) : ''}` : 'On site'}</td>${initial ? '' : `<td class="n">${dd != null ? dd : '—'}</td>`}</tr>`; });
+      const tbl = frag(`<div><table><thead><tr><th>Code</th><th>Type</th><th>Label</th><th>Room</th><th>Placed</th><th>Removed</th>${initial ? '' : '<th class="n">Days</th>'}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
+      body.append(tbl);
+      const prog = initial && rep.findings && rep.findings.programme.length ? frag(`<div><h2>Programme</h2><table><thead><tr><th>When</th><th>What happens</th></tr></thead><tbody>${rep.findings.programme.map(x => `<tr><td class="rp-ref" style="white-space:nowrap;padding-right:14px">${esc(x.when)}</td><td>${esc(x.text)}</td></tr>`).join('')}</tbody></table></div>`) : null;
+      if (prog) body.append(prog);
+      const avail = Math.max(240, RP_BODY_H - tbl.offsetHeight - (prog ? prog.offsetHeight + 16 : 0) - 80);
+      const eqDoc = { ...doc, markup: { ...doc.markup, equipment: shown.map(x => ({ ...x, removed: null, status: shown.every(isPlanned) ? undefined : x.status })), readings: [], removals: [] } };
+      const lay = { ...ALL_LAYERS, dims: false, readings: false, removals: false, wetzones: false, sources: false };     // the machines and their airflow, nothing else that points
+      const p0 = renderPlan(eqDoc, geo, { markup: true, bare: true, noTags: true, layers: lay });
+      const k0 = Math.min(RP_CW / p0.drawn.w, avail / p0.drawn.h);
+      const pl = renderPlan(eqDoc, geo, { markup: true, bare: true, noTags: true, airflow: true, layers: lay, pk: clamp(8 / (11 * k0), 0.6, 2.6), lk: clamp(8 / (15 * k0), 0.7, 2.2) });
+      const d = pl.drawn, sc = Math.min(RP_CW / d.w, avail / d.h);
+      tbl.before(frag(`<div class="rp-fig"><svg width="${f1(d.w * sc)}" height="${f1(d.h * sc)}" viewBox="${d.x} ${f1(d.y)} ${d.w} ${f1(d.h)}" font-family="${FONT}">${pl.body}</svg></div>`));
+    }
+  };
 
   /* 2. summary: what was found, strictly from the document, then the user's own text */
   const completion = dm && rtype === 'final' ? completionStatement(dm) : '';
@@ -6448,7 +6698,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
     const eqOff = equipOf(baseDoc.markup).filter(x => x.removed === vid);
     if (eqOff.length) li.push(`<b>Equipment removed on this visit:</b> ${esc(equipCounts(eqOff))}.`);
     const done = m.removals.filter(x => x._done && geo.wallById.has(x.wallId));
-    if (done.length) li.push(`<b>Removal completed:</b> ` + done.map(x => { const w = geo.wallById.get(x.wallId), Lr = removalLen(x, w), a = Lr * removalHeightM(x, w), dv = visitById(baseDoc, x.doneVisit || itemVisit(x)); return `${ITEMS[ITEMS[x.item] ? x.item : 'other'].label} ${Lr.toFixed(2)} lm${a > 0 ? ' / ' + a.toFixed(2) + ' m²' : ''} (visit ${dv.n})`; }).join('; ') + '.');
+    if (done.length) li.push(`<b>Removal completed:</b> ` + done.map(x => { const w = geo.wallById.get(x.wallId), Lr = removalLen(x, w), a = Lr * removalBandM(x, w), dv = visitById(baseDoc, x.doneVisit || itemVisit(x)); return `${ITEMS[ITEMS[x.item] ? x.item : 'other'].label} ${Lr.toFixed(2)} lm${a > 0 ? ' / ' + a.toFixed(2) + ' m²' : ''} (visit ${dv.n})`; }).join('; ') + '.');
     const blocks = [`<p class="rp-lede">The same points re-measured on each visit. Every figure below is taken from the readings and markup in this report; change is between this visit and the previous one.</p>`, `<h2>What was found</h2>`,
       ...li.map(x => `<ul class="rp-facts"><li>${x}</li></ul>`)];
     if (rep.summary.trim()) blocks.push('<h2>Summary</h2>', ...rep.summary.trim().split(/\n\s*\n/).map(p => `<p class="rp-free">${esc(p)}</p>`));
@@ -6473,14 +6723,66 @@ function buildReport(baseDoc, geo, host, vid, kind) {
       const hs = e.marks.map(r => r.height);
       li.push(`<b>Moisture line, wall ${e.letter} (${esc(e.roomName)}):</b> ${e.marks.length} point${e.marks.length > 1 ? 's' : ''}, highest ${mmLabel(Math.max(...hs))}${e.marks.length > 1 ? `, lowest ${mmLabel(Math.min(...hs))}` : ''} above floor.`);
     }
-    if (rems.length) li.push(`<b>Removal:</b> ` + [...remTotals].map(([item, t]) => `${ITEMS[item].label} ${t.lm.toFixed(2)} lm${t.m2 > 0 ? ' / ' + t.m2.toFixed(2) + ' m²' : ''}`).join('; ') + `. Total ${remL.toFixed(2)} lm${remA > 0 ? ', ' + remA.toFixed(2) + ' m²' : ''}.`);
+    if (rems.length && rep.indicativeRemovals) li.push(`<b>Strip-out (indicative):</b> about ${remA.toFixed(1)} m² of wall lining over ${remL.toFixed(1)} lm. The final extent is set on site, to reach dry material.`);
+    else if (rems.length) li.push(`<b>Removal:</b> ` + [...remTotals].map(([item, t]) => `${ITEMS[item].label} ${t.lm.toFixed(2)} lm${t.m2 > 0 ? ' / ' + t.m2.toFixed(2) + ' m²' : ''}`).join('; ') + `. Total ${remL.toFixed(2)} lm${remA > 0 ? ', ' + remA.toFixed(2) + ' m²' : ''}.`);
+    const F = rep.findings;
+    if (F) {
+      /* Pages 2 and 3 in the house document style (the restoration quote): a dark titled bar over a ruled box,
+         label and value cells, ruled tables. Short entries, no prose beyond the cause. */
+      const hi = measured.slice().sort((p, q) => q.x.value - p.x.value)[0], eqP = equipOf(doc.markup), areas = [...new Set((F.affected.length ? F.affected : F.found).map(x => x.area.split(',')[0].trim()).filter(Boolean))];
+      const cs = CAUSE_STATUS[F.cause.status], none = '<div class="rp-sbody rp-snone">None recorded.</div>';
+      const sect = (title, body, id) => `<div class="rp-sect"${id ? ` id="${id}"` : ''}><div class="rp-sbar">${esc(title)}</div>${body}</div>`;
+      const kv = rows => { const r = rows.filter(x => x[1]); let h = ''; for (let i = 0; i < r.length; i += 2) h += `<tr><td class="k">${esc(r[i][0])}</td><td${r[i + 1] ? '' : ' colspan="3"'}>${r[i][2] || esc(r[i][1])}</td>${r[i + 1] ? `<td class="k">${esc(r[i + 1][0])}</td><td>${r[i + 1][2] || esc(r[i + 1][1])}</td>` : ''}</tr>`; return `<table class="rp-kv"><tbody>${h}</tbody></table>`; };
+      const tab = (heads, rows) => `<table class="rp-st"><thead><tr>${heads.map(h => `<th${h[1] ? ` style="width:${h[1]}px"` : ''}${h[2] ? ' class="n"' : ''}>${esc(h[0])}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+      const ul = a => a.length ? `<div class="rp-sbody"><ul class="rp-sq">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : none;
+      flow('findings', 'Findings', [
+        sect('Inspection summary', kv([
+          ['Inspection date', inspected != null ? fmtDay(inspected) : ''], ['Inspected by', visit.by || rep.preparedBy],
+          ['Cause', F.cause.title], ['Cause status', cs[0], `<span class="rp-sdot" style="background:${cs[1]}"></span>${esc(cs[0])}`],
+          ['Areas affected', areas.join(', ')], ['Highest reading', hi ? `${fmtVal(hi.x.value)}${hi.room ? ', ' + roomName(hi.room).toLowerCase() : ''}` : ''],
+          ['Strip-out', rems.length ? `About ${remA.toFixed(1)} m²${rep.indicativeRemovals ? ' (indicative)' : ''}` : 'None proposed'], ['Drying', F.dryingDays ? `Up to ${F.dryingDays} day${F.dryingDays === 1 ? '' : 's'}${eqP.length ? ': ' + equipCounts(eqP) : ''}` : (eqP.length ? equipCounts(eqP) : 'None proposed')],
+          ...(F.quoteRef ? [['Quote', F.quoteRef]] : [])])),
+        sect('Cause of damage', F.cause.text ? `<div class="rp-sbody">${F.cause.text.split(/\n\s*\n/).map(x => `<p>${esc(x)}</p>`).join('')}</div>` : none),
+        sect('Findings', F.found.length ? tab([['Location', 150], ['Finding'], ['Reading', 62, 1]], F.found.map(x => `<tr><td>${esc(x.area)}</td><td>${esc(x.text)}</td><td class="n"><b>${esc(x.readings || '—')}</b></td></tr>`)) : none),
+        sect('Affected materials', F.affected.length ? tab([['Area', 78], ['Material'], [rep.indicativeRemovals ? 'Extent (approx.)' : 'Extent', 118]], F.affected.map(x => `<tr><td>${esc(x.area)}</td><td>${esc(x.material)}</td><td>${esc(x.extent || '—')}</td></tr>`)) + (rep.indicativeRemovals ? '<div class="rp-snote">Extents are indicative. Final extent is set on site: strip-out continues to dry material.</div>' : '') : none),
+        sect('Still to confirm', ul(F.open))], 'p-summary');
+      let planFig = '';
+      if (eqP.length) {
+        const eqDoc = { ...doc, markup: { ...doc.markup, equipment: eqP.map(x => ({ ...x, removed: null, status: eqP.every(isPlanned) ? undefined : x.status })), readings: [], removals: [] } };
+        const lay = { ...ALL_LAYERS, dims: false, readings: false, removals: false, wetzones: false, sources: false }, mw = 214, mh = 300;
+        const p0 = renderPlan(eqDoc, geo, { markup: true, bare: true, noTags: true, layers: lay }), k0 = Math.min(mw / p0.drawn.w, mh / p0.drawn.h);
+        const pl = renderPlan(eqDoc, geo, { markup: true, bare: true, noTags: true, airflow: true, layers: lay, pk: clamp(7 / (11 * k0), 0.6, 2.6), lk: clamp(6.6 / (15 * k0), 0.7, 2.2) });
+        const d = pl.drawn, sc = Math.min(mw / d.w, mh / d.h);
+        planFig = `<div class="rp-splan"><svg width="${f1(d.w * sc)}" height="${f1(d.h * sc)}" viewBox="${d.x} ${f1(d.y)} ${d.w} ${f1(d.h)}" font-family="${FONT}">${pl.body}</svg></div>`;
+      }
+      const eqRows = eqP.map(x => `<tr><td><b>${esc(x.label || EQUIP[equipType(x)].code)}</b></td><td>${esc(EQUIP[equipType(x)].label)}</td><td>${roomAt(geo, x.pos) ? esc(roomName(roomAt(geo, x.pos))) : '—'}</td><td>${esc(x.note || '—')}</td></tr>`);
+      flow('findings', 'Recommendation and drying plan', [
+        sect('Recommended works', F.recommend.length ? tab([['Item', 26], ['Works', 96], ['Detail'], ['By', 62]], F.recommend.map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.step)}</b></td><td>${esc(x.text)}</td><td>${esc(x.by || '—')}</td></tr>`)) : none),
+        sect('Drying plan', eqP.length ? `<div class="rp-sdry">${planFig}<div>${tab([['Unit', 38], ['Type'], ['Location'], ['Purpose']], eqRows)}<div class="rp-snote">${eqP.every(isPlanned) ? 'Proposed; not yet on site. ' : ''}Shading shows general airflow.${F.dryingDays ? ` Duration: up to ${F.dryingDays} day${F.dryingDays === 1 ? '' : 's'}.` : ''}</div></div></div>` +
+          (F.programme.length ? tab([['When', 80], ['What happens']], F.programme.map(x => `<tr><td><b>${esc(x.when)}</b></td><td>${esc(x.text)}</td></tr>`)) : '') : '<div class="rp-sbody rp-snone">No drying equipment proposed.</div>', 'p-equip'),
+        sect('Not included in our works', ul(F.excluded))], 'p-recommend');
+    } else {
     const blocks = [`<p class="rp-lede">Recorded on site${inspected != null ? ' on ' + esc(fmtDay(inspected)) : ''}. Every figure below is taken from the plan, readings and markup in this report.</p>`,
       `<h2>What was found</h2>`];
     if (li.length) blocks.push(...li.map(x => `<ul class="rp-facts"><li>${x}</li></ul>`)); else blocks.push('<p>Nothing has been marked on the plan yet.</p>');
     if (rep.summary.trim()) blocks.push('<h2>Summary</h2>', ...rep.summary.trim().split(/\n\s*\n/).map(p => `<p class="rp-free">${esc(p)}</p>`));
     if (rep.recommendations.trim()) blocks.push('<h2>Recommendations</h2>', ...rep.recommendations.trim().split(/\n\s*\n/).map(p => `<p class="rp-free">${esc(p)}</p>`));
     flow('summary', 'Summary of findings', blocks, 'p-summary');
+    }
   }
+  if (initial && !rep.findings) equipPage();
+
+  /* 3-photo. marked-up photos: one to a page, large, with what each mark is listed under it */
+  photoMarkupsOf(doc.markup).forEach((pm, i) => {
+    const body = page('pmark', i === 0 ? 'p-pmark' : null);
+    body.append(frag(`<h1>Marked-up photos${i ? ' <span class="rp-cont">(continued)</span>' : ''}</h1>`));
+    if (i === 0) body.append(frag(`<p class="rp-lede">The site photos with the findings and the proposed works drawn on them. Marks are placed on the photo by eye unless a measure is shown in the photo.</p>`));
+    const r = photoMarkupSVG(pm, RP_CW, 470, 'p' + i), tags = pm.shapes.filter(x => x && x.type === 'tag');
+    const rows = tags.map(t => { const [col, word] = PM_STATUS[t.status] || PM_STATUS.note; void col; const cls = 'pm-' + (PM_STATUS[t.status] ? t.status : 'note'); return `<tr><td class="v ${cls}">${esc(t.value == null || t.value === '' ? '\u2013' : t.value)}</td><td class="s"><i class="${cls}"></i>${esc(word || 'Note')}</td><td>${esc(t.text || '')}</td></tr>`; }).join('');
+    body.append(frag(`<figure class="rp-pm"><div class="rp-pmh"><b>${esc(pm.title || 'Photo ' + (i + 1))}</b>${pm.room ? `<span>${esc(pm.room)}</span>` : ''}</div><div class="rp-pmfig">${r.svg}</div>` +
+      `<div class="rp-pmkey">${photoMarkupKey(r.kinds)}</div>${r.kinds.has('soft') ? `<p class="rp-pmnote">The shaded area is indicative. The final extent is set on site: stripping continues until dry material is reached.</p>` : ''}${pm.caption ? `<figcaption>${esc(pm.caption)}</figcaption>` : ''}` +
+      (rows ? `<table class="rp-pmt"><thead><tr><th>Mark</th><th>What it is</th><th>Where</th></tr></thead><tbody>${rows}</tbody></table>` : '') + `</figure>`));
+  });
 
   /* 3. marked-up plan: numbered pins only, each a link (the location master) */
   let houseOnPlan = null;
@@ -6723,7 +7025,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
   }
 
   /* 5. wall elevations at one common scale, as many to a page as fit (the key at the foot of each page) */
-  if (model.elevs.length) {
+  if (model.elevs.length && rep.include.elevations) {
     const blocks = model.elevs.map(e => elevationBlock(e, doc, geo));
     const k = Math.min(RP_CW / Math.max(...blocks.map(b2 => b2.w)), 300 / Math.max(...blocks.map(b2 => b2.h)), 1);
     const lgBlocks = elevationLegend(blocks, doc, 0, 12, 640);
@@ -6780,32 +7082,13 @@ function buildReport(baseDoc, geo, host, vid, kind) {
     const qc = qRef.size ? '<td></td>' : '';
     const foot = [...remTotals].map(([item, t]) => `<tr><td></td><td colspan="3">${ITEMS[item].label}</td><td class="n">${t.lm.toFixed(2)}</td><td></td><td class="n">${t.m2 > 0 ? t.m2.toFixed(2) : '—'}</td>${qc}<td></td></tr>`).join('') +
       `<tr><td></td><td colspan="3">All removals</td><td class="n">${remL.toFixed(2)}</td><td></td><td class="n">${remA.toFixed(2)}</td>${qc}<td></td></tr>`;
-    flowTable('removals', 'Removal schedule', `Lengths along the wall; heights from the floor. Area = length × height. X: along a wall; F: flooring lifted, area inside the room.${qRef.size ? ' Quote: the quotation line that prices it.' : ''}`,
+    flowTable('removals', 'Removal schedule', `${rep.indicativeRemovals ? 'Indicative: these are estimates for pricing, and the final extent is set on site to reach dry material. ' : ''}Lengths along the wall; heights from the floor. Area = length × height. X: along a wall; F: flooring lifted, area inside the room.${qRef.size ? ' Quote: the quotation line that prices it.' : ''}`,
       `<tr><th>Ref</th><th>Room</th><th>Wall</th><th>Item</th><th class="n">Length m</th><th class="n">Height mm</th><th class="n">Area m²</th>${qRef.size ? '<th class="n">Quote</th>' : ''}<th>${multi ? 'Status · note' : 'Note'}</th></tr>`, rows, foot, 'p-removals', 230);
   }
 
-  /* 8b. equipment: the drying plan (initial), on site with days running (monitoring), the schedule (final) */
-  {
-    const all = equipOf(baseDoc.markup).filter(x => rtype === 'initial' || !isPlanned(x)), shown = rtype === 'final' ? all.filter(x => visitIdx(baseDoc, x.placed || 'v1') <= visitIdx(baseDoc, vid)) : equipOf(doc.markup);
-    if (shown.length) {
-      const title = initial ? 'Drying plan' : rtype === 'final' ? 'Drying equipment' : 'Equipment on site';
-      const body = page('equip', 'p-equip');
-      body.append(frag(`<h1>${title}</h1>`));
-      body.append(frag(`<p class="rp-lede">${initial ? 'Drying equipment placed on this visit.' : rtype === 'final' ? 'All drying equipment used on this job, with the visits it was placed and removed.' : 'Drying equipment on site at this visit, and days since it was placed.'} Counts: ${esc(equipCounts(shown))}.${shown.some(isPlanned) ? ' Faint symbols are planned and not yet placed.' : ''}</p>`));
-      const rows = shown.map((x, i) => { const pv = visitById(baseDoc, x.placed || 'v1'), rv = x.removed ? visitById(baseDoc, x.removed) : null, dd = daysOnSite(baseDoc, x, vid);
-        return `<tr><td class="rp-ref">${esc(EQUIP[equipType(x)].code)}</td><td>${esc(EQUIP[equipType(x)].label)}</td><td>${esc(x.label || '—')}</td><td>${esc((roomAt(geo, x.pos) ? roomName(roomAt(geo, x.pos)) : '—'))}</td><td>${isPlanned(x) ? 'Planned' : `Visit ${pv.n}${visitDayLabel(pv) ? ' · ' + esc(visitDayLabel(pv)) : ''}`}</td><td>${isPlanned(x) ? '—' : rv && visitIdx(baseDoc, rv.id) <= visitIdx(baseDoc, vid) ? `Visit ${rv.n}${visitDayLabel(rv) ? ' · ' + esc(visitDayLabel(rv)) : ''}` : 'On site'}</td>${initial ? '' : `<td class="n">${dd != null ? dd : '—'}</td>`}</tr>`; });
-      const tbl = frag(`<div><table><thead><tr><th>Code</th><th>Type</th><th>Label</th><th>Room</th><th>Placed</th><th>Removed</th>${initial ? '' : '<th class="n">Days</th>'}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
-      body.append(tbl);
-      const avail = Math.max(260, RP_BODY_H - tbl.offsetHeight - 80);
-      const eqDoc = { ...doc, markup: { ...doc.markup, equipment: shown.map(x => ({ ...x, removed: null })), readings: [], removals: [] } };
-      const lay = { ...ALL_LAYERS, dims: false, readings: false, removals: false, wetzones: false, sources: false };     // the machines and their airflow, nothing else that points
-      const p0 = renderPlan(eqDoc, geo, { markup: true, bare: true, noTags: true, layers: lay });
-      const k0 = Math.min(RP_CW / p0.drawn.w, avail / p0.drawn.h);
-      const pl = renderPlan(eqDoc, geo, { markup: true, bare: true, noTags: true, airflow: true, layers: lay, pk: clamp(8 / (11 * k0), 0.6, 2.6), lk: clamp(8 / (15 * k0), 0.7, 2.2) });
-      const d = pl.drawn, sc = Math.min(RP_CW / d.w, avail / d.h);
-      tbl.before(frag(`<div class="rp-fig"><svg width="${f1(d.w * sc)}" height="${f1(d.h * sc)}" viewBox="${d.x} ${f1(d.y)} ${d.w} ${f1(d.h)}" font-family="${FONT}">${pl.body}</svg></div>`));
-    }
-  }
+  /* 8b. equipment (monitoring, final): on site with days running, or the schedule. An initial report shows it
+     as the drying plan straight after the findings page. */
+  if (!initial) equipPage();
 
   /* 9. site notes (a monitoring report: that visit's notes) */
   const notes = rtype === 'monitoring' ? sortedNotes(m).filter(n => itemVisit(n) === vid) : sortedNotes(m);
@@ -6827,7 +7110,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
       'Readings are as displayed by the meter and are comparative; reference readings are taken from unaffected areas of the same material.',
       `Status colours use this job's display thresholds (elevated from ${thr.damp}%, wet from ${thr.wet}%). They are a display aid only and not an industry standard.`,
       'The moisture line joins the points marked on site along each wall; it is not extended beyond the outermost points and does not interpolate readings.',
-      'Floor plans and dimensions come from a LiDAR scan of the property and are approximate.',
+      doc.planSource === 'drawing' ? "No LiDAR scan was taken. The floor plan is traced from the builder's drawing, so room sizes and the positions of readings are approximate." : 'Floor plans and dimensions come from a LiDAR scan of the property and are approximate.',
       ...(multi ? [`Return visits re-measure the same points. Each point's values are shown only for the visits on which it was measured; nothing is estimated between visits or between points. The drying goal (${esc(goalOf(baseDoc).label)}) is this job's display aid, not a standard.`] : []),
       `Report generated ${esc(fmtDay(Date.now()))} with SecureScan.`
     ];
@@ -7348,6 +7631,9 @@ window.SecureScan = {
   summaryMarkdown() { return st.doc ? summaryMarkdown(st.doc, st.geo, { mode: HOST ? 'hosted' : 'zip' }) : null; },
   /* The assessment report: a self-contained HTML document of 595 x 842 px page boxes, and its internal links. */
   reportHTML(kind) { return st.doc ? reportHTML(kind) : null; },
+  /* The same document with marked-up photos flattened: the one to print to PDF (see flattenPhotoMarkups). */
+  reportHTMLFlat(kind) { return st.doc ? reportHTMLFlat(kind) : Promise.resolve(null); },
+  flattenPhotoMarkups,
   reportLinks(kind) { return st.doc ? reportLinks(kind) : null; },
   /* Host: import a Polycam .glb (base64). Loads it (empty markup), saves, returns the importer's summary. */
   importGLB(base64) {

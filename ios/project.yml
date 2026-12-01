@@ -87,6 +87,7 @@ targets:
       - path: SecureScan/Core/Moisture
       - path: SecureScan/Core/PlanBuilder.swift
       - path: SecureScan/Core/PlanDocument.swift
+      - path: SecureScan/Core/ManualFloorPlan.swift
       - path: SecureScan/Core/SimulatedScan.swift
       - path: SecureScan/Core/AddressFormatter.swift
       - path: SecureScan/Core/VoiceNotes.swift

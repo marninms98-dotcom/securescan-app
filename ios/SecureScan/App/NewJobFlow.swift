@@ -25,10 +25,14 @@ struct NewJobFlow: View {
     @FocusState private var addressFocused: Bool
     /// "Scan and mark together (new)"; default from Settings › Mark while scanning.
     @State private var live = UserDefaults.standard.bool(forKey: "markWhileScanning")
+    /// True when starting in non-LiDAR manual floor plan + voice/photo walk-through mode.
+    @State private var manualMode = !JobsListView.lidarSupported
 
     var body: some View {
         if let job = scanningJob {
-            if SimDemo.active {
+            if manualMode {
+                ManualWalkthroughView(job: job, onDone: onComplete, onCancel: onCancel)
+            } else if SimDemo.active {
                 // The simulator has no camera: the Studio room, then the new (empty) job.
                 SimCameraView { onComplete(job.id) }
             } else if live {
@@ -96,18 +100,32 @@ struct NewJobFlow: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                PrimaryButton("Start", icon: "viewfinder") {
-                    guard !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                        withAnimation(DS.Motion.tray) { needAddress = true }
-                        addressFocused = true
-                        DS.Haptic.warning()
-                        return
+                VStack(spacing: 8) {
+                    if JobsListView.lidarSupported {
+                        PrimaryButton("Start LiDAR scan", icon: "viewfinder") {
+                            validateAndBegin(manual: false)
+                        }
+                        Button {
+                            validateAndBegin(manual: true)
+                        } label: {
+                            Text("Build manual plan (no LiDAR)")
+                                .font(DS.Font.calloutBold)
+                                .foregroundStyle(DS.Color.accent)
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                        }
+                    } else {
+                        PrimaryButton("Start walk-through & floor plan", icon: "square.grid.2x2") {
+                            validateAndBegin(manual: true)
+                        }
                     }
-                    live = UserDefaults.standard.bool(forKey: "markWhileScanning")
-                    start()
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
+            }
+            .onChange(of: secureSuiteLink) { _, link in
+                if let num = link?.jobNumber, !num.isEmpty, jobRef.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    jobRef = num
+                }
             }
             .onReceive(location.$suggestedAddress) { suggestion in
                 // The user asked for it: fill in the address (still editable).
@@ -116,6 +134,22 @@ struct NewJobFlow: View {
             .alert("Can't start", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
                 Button("OK") { errorText = nil }
             } message: { Text(errorText ?? "") }
+        }
+    }
+
+    private func validateAndBegin(manual: Bool) {
+        guard !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            withAnimation(DS.Motion.tray) { needAddress = true }
+            addressFocused = true
+            DS.Haptic.warning()
+            return
+        }
+        manualMode = manual
+        if manual {
+            createJobAndScan()
+        } else {
+            live = UserDefaults.standard.bool(forKey: "markWhileScanning")
+            start()
         }
     }
 

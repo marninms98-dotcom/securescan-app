@@ -106,6 +106,15 @@ final class SupabaseClient: @unchecked Sendable {
         throw SyncError.badResponse
     }
 
+    // MARK: Edge Functions (ops-api)
+
+    /// Calls a Supabase Edge Function (e.g. `ops-api?action=my_jobs`) with the signed-in user's JWT.
+    func edgeGET(_ pathQuery: String, token: String) async throws -> Any? {
+        let r = try request("GET", "/functions/v1/" + pathQuery, token: token)
+        let (d, s) = try await send(r)
+        return try checked(d, s)
+    }
+
     // MARK: Storage (bucket scan-files)
 
     /// Uploads (or replaces) one object from a file on disk.
