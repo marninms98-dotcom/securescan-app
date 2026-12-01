@@ -1,6 +1,6 @@
 file: 2 Stress Test St, Wangara, WA-assessment-report.pdf
-html: 1203678 bytes
-pages: 30 (editor said 30)
+html: 1797919 bytes
+pages: 29 (editor said 29)
 page sizes (pt): 595.0x842.0 - all exact A4 page boxes
   page 1: 595.0x842.0
   page 2: 595.0x842.0
@@ -31,10 +31,9 @@ page sizes (pt): 595.0x842.0 - all exact A4 page boxes
   page 27: 595.0x842.0
   page 28: 595.0x842.0
   page 29: 595.0x842.0
-  page 30: 595.0x842.0
 link annotations: 255 (editor sent 255)
 links resolving to a valid page: 255 of 255
 links WebKit wrote itself (removed): 133
-text extractable via PDFKit: yes (20952 characters)
-file size: 3111929 bytes (2.97 MB)
-elapsed: 6.5 s
+text extractable via PDFKit: yes (20000 characters)
+file size: 2587174 bytes (2.47 MB)
+elapsed: 2.8 s

@@ -1,6 +1,6 @@
 file: 1 Demo St, Wangara, WA-scope-of-works.pdf
 kind: scope
-html: 63306 bytes
+html: 149431 bytes
 pages: 4 (editor said 4)
 page sizes (pt): 595.0x842.0 - all exact A4 page boxes
   page 1: 595.0x842.0
@@ -10,6 +10,6 @@ page sizes (pt): 595.0x842.0 - all exact A4 page boxes
 link annotations: 20 (editor sent 20)
 links resolving to a valid page: 20 of 20
 links WebKit wrote itself (removed): 11
-text extractable via PDFKit: yes (1982 characters)
-file size: 167138 bytes (0.16 MB)
-elapsed: 0.8 s
+text extractable via PDFKit: yes (1858 characters)
+file size: 143437 bytes (0.14 MB)
+elapsed: 0.6 s

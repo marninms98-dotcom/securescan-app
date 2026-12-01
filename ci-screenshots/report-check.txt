@@ -1,6 +1,6 @@
 file: 1 Demo St, Wangara, WA-assessment-report.pdf
-html: 507652 bytes
-pages: 19 (editor said 19)
+html: 878413 bytes
+pages: 18 (editor said 18)
 page sizes (pt): 595.0x842.0 - all exact A4 page boxes
   page 1: 595.0x842.0
   page 2: 595.0x842.0
@@ -20,10 +20,9 @@ page sizes (pt): 595.0x842.0 - all exact A4 page boxes
   page 16: 595.0x842.0
   page 17: 595.0x842.0
   page 18: 595.0x842.0
-  page 19: 595.0x842.0
 link annotations: 110 (editor sent 110)
 links resolving to a valid page: 110 of 110
 links WebKit wrote itself (removed): 53
-text extractable via PDFKit: yes (13551 characters)
-file size: 1430387 bytes (1.36 MB)
-elapsed: 4.5 s
+text extractable via PDFKit: yes (12867 characters)
+file size: 1072118 bytes (1.02 MB)
+elapsed: 1.7 s
