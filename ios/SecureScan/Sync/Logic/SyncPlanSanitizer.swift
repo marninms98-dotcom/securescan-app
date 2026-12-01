@@ -29,7 +29,40 @@ struct SecureSuiteJobScope: Equatable {
     var scopeItems: [String]
 }
 
+/// Incoming `securescan://job?job_id=...&job_number=...&address=...&client=...` deep link
+/// from the SecureWorks Trade / Crew App (works immediately on TestFlight builds).
+struct DeepLinkJob: Equatable {
+    var jobID: String
+    var jobNumber: String
+    var address: String
+    var clientName: String
+}
+
 enum SyncPlanSanitizer {
+
+    /// Parses `securescan://job?job_id=<uuid>&job_number=SWRESTO-...&address=...&client=...`.
+    static func parseDeepLink(_ url: URL) -> DeepLinkJob? {
+        guard url.scheme?.lowercased() == "securescan" else { return nil }
+        guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        let items = comps.queryItems ?? []
+        func q(_ keys: String...) -> String {
+            for k in keys {
+                if let v = items.first(where: { $0.name.lowercased() == k })?.value {
+                    let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !t.isEmpty { return t }
+                }
+            }
+            return ""
+        }
+        let rawID = q("job_id", "jobid", "id")
+        let pathID = url.pathComponents.last(where: { UUID(uuidString: $0) != nil }) ?? ""
+        let id = UUID(uuidString: rawID) != nil ? rawID.lowercased() : (UUID(uuidString: pathID) != nil ? pathID.lowercased() : "")
+        let number = q("job_number", "jobnumber", "number", "ref")
+        let address = q("address", "site_address", "site")
+        let client = q("client", "client_name")
+        guard !id.isEmpty || !address.isEmpty || !number.isEmpty else { return nil }
+        return DeepLinkJob(jobID: id, jobNumber: number, address: address, clientName: client)
+    }
 
     /// Replaces inline `data:image/...;base64,...` strings in `plan` with relative
     /// storage paths (`photos/<id>.jpg`) before PATCHing `public.scan_jobs.plan`.

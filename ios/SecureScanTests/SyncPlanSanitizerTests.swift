@@ -87,4 +87,15 @@ final class SyncPlanSanitizerTests: XCTestCase {
         XCTAssertFalse(scope?.summary.contains("$250") ?? true)
         XCTAssertEqual(scope?.scopeItems.count, 1)
     }
+
+    func testParsesSecureScanDeepLink() {
+        let url = URL(string: "securescan://job?job_id=2CBE6651-3ED5-4772-B795-A99CC4A65933&job_number=SWRESTO-269999&address=12%20Sample%20Street%2C%20Testwood&client=Alex%20Sample")!
+        let parsed = SyncPlanSanitizer.parseDeepLink(url)
+        XCTAssertNotNil(parsed)
+        XCTAssertEqual(parsed?.jobID, "2cbe6651-3ed5-4772-b795-a99cc4a65933")
+        XCTAssertEqual(parsed?.jobNumber, "SWRESTO-269999")
+        XCTAssertEqual(parsed?.address, "12 Sample Street, Testwood")
+        XCTAssertEqual(parsed?.clientName, "Alex Sample")
+        XCTAssertNil(SyncPlanSanitizer.parseDeepLink(URL(string: "https://example.com")!))
+    }
 }

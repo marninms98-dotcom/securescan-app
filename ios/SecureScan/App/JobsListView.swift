@@ -24,6 +24,8 @@ struct JobsListView: View {
     @State private var creatingDemo = false
     /// Simulator screenshots of the scan screen (no camera).
     @State private var previewScanJob: JobMeta?
+    /// Non-LiDAR job opened directly from a `securescan://` deep link.
+    @State private var deepLinkWalkthroughJob: JobMeta?
 
     static var lidarSupported: Bool {
         #if DEBUG
@@ -92,6 +94,51 @@ struct JobsListView: View {
                 pendingOpen = id
                 showNewJob = false
             }, onCancel: { showNewJob = false })
+        }
+        .fullScreenCover(item: $deepLinkWalkthroughJob, onDismiss: {
+            store.reload()
+            if let id = pendingOpen { pendingOpen = nil; path.append(id) }
+        }) { job in
+            ManualWalkthroughView(job: job, onDone: { id in
+                pendingOpen = id
+                deepLinkWalkthroughJob = nil
+            }, onCancel: { deepLinkWalkthroughJob = nil })
+        }
+        .onOpenURL(perform: handleDeepLink)
+    }
+
+    /// Opens an existing scan linked to a SecureSuite job, or creates & links one immediately
+    /// when launched from the Trade / Crew App (`securescan://job?job_id=...`).
+    private func handleDeepLink(_ url: URL) {
+        guard let deep = SyncPlanSanitizer.parseDeepLink(url) else { return }
+        store.reload()
+        // 1. Existing local job already linked to this SecureSuite job_id (or matching jobRef).
+        if let existing = store.jobs.first(where: { meta in
+            if !deep.jobID.isEmpty, SyncLinks.load(meta.id)?.jobID == deep.jobID { return true }
+            if !deep.jobNumber.isEmpty, meta.jobRef.caseInsensitiveCompare(deep.jobNumber) == .orderedSame { return true }
+            return false
+        }) {
+            path = [existing.id]
+            return
+        }
+        // 2. Otherwise create and pre-link a local job folder right away.
+        let addr = deep.address.isEmpty ? (deep.jobNumber.isEmpty ? "Linked job" : deep.jobNumber) : deep.address
+        do {
+            let meta = try JobFiles.create(address: addr, jobRef: deep.jobNumber)
+            if !deep.jobID.isEmpty {
+                let link = SecureSuiteLink(jobID: deep.jobID, jobNumber: deep.jobNumber,
+                                           clientName: deep.clientName, siteAddress: deep.address)
+                SyncLinks.save(link, for: meta.id)
+                cloud.jobChanged(meta.id)
+            }
+            store.reload()
+            if lidarSupported {
+                path = [meta.id]
+            } else {
+                deepLinkWalkthroughJob = meta
+            }
+        } catch {
+            errorText = "Couldn't open linked job: \(error.localizedDescription)"
         }
     }
 

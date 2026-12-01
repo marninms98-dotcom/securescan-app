@@ -58,6 +58,11 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: com.secureworkswa.securescan
+            CFBundleURLSchemes:
+              - securescan
         # SecureSuite sync (docs/SYNC.md): filled from the build settings below at
         # build time. Empty (the default, and every CI simulator build) = local only.
         SECURESCAN_SUPABASE_URL: "$(SUPABASE_URL)"
