@@ -25,4 +25,4 @@ links resolving to a valid page: 110 of 110
 links WebKit wrote itself (removed): 53
 text extractable via PDFKit: yes (12867 characters)
 file size: 1072118 bytes (1.02 MB)
-elapsed: 1.7 s
+elapsed: 5.6 s

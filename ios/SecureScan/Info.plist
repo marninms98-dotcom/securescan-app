@@ -18,6 +18,19 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.1</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.secureworkswa.securescan</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>securescan</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>2</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
@@ -30,10 +43,10 @@
 	<string>SecureScan uses your location once to fill in the job's street address. You can always type it instead.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>SecureScan records your spoken site notes (audio only, no video) and saves them with the job.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>SecureScan turns your voice notes into text on this iPhone. The audio is not sent anywhere.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>SecureScan saves exported plans and 3D views to your photo library when you choose Save Image.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>SecureScan turns your voice notes into text on this iPhone. The audio is not sent anywhere.</string>
 	<key>SECURESCAN_SUPABASE_KEY</key>
 	<string>$(SUPABASE_ANON_KEY)</string>
 	<key>SECURESCAN_SUPABASE_URL</key>
