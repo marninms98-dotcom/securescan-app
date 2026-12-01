@@ -392,7 +392,7 @@ struct ManualWalkthroughView: View {
         )
         do {
             try PlanDocument.data(built.doc).write(to: folder.planURL, options: .atomic)
-            if let png = JobProcessor.png(for: built.geometry) {
+            if let png = Thumbnailer.png(for: built.geometry) {
                 try? png.write(to: folder.thumbURL, options: .atomic)
             }
             var meta = JobFiles.readMeta(folder) ?? job
