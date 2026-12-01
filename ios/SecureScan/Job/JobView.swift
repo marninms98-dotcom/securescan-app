@@ -306,6 +306,7 @@ extension JobViewModel {
     /// The one primary action of the job screen.
     enum DockAction: Equatable {
         case startScan
+        case walkthrough
         case scope(done: Int, total: Int)
         case continueOnSite
         case nextVisit(Int)
@@ -313,7 +314,7 @@ extension JobViewModel {
     }
 
     var dockAction: DockAction {
-        if !hasPlan { return JobsListView.lidarSupported ? .startScan : .documentsOnly }
+        if !hasPlan { return JobsListView.lidarSupported ? .startScan : .walkthrough }
         let scope = hasPlan && scopeTotal > 0
         if scope && scopeDone < scopeTotal { return .scope(done: scopeDone, total: scopeTotal) }
         if canReturnVisit {
@@ -333,6 +334,7 @@ struct JobView: View {
     @State private var tab = JobTab.fromEnvironment()
     @State private var showDocuments = false
     @State private var scanning = false
+    @State private var showWalkthrough = false
 
     init(jobID: UUID) {
         _vm = StateObject(wrappedValue: JobViewModel(jobID: jobID))
@@ -417,6 +419,19 @@ struct JobView: View {
                     case .jobPack: vm.makeJobPack()
                     }
                 }
+            }
+        }
+        .fullScreenCover(isPresented: $showWalkthrough) {
+            if let meta = vm.meta {
+                ManualWalkthroughView(
+                    job: meta,
+                    onDone: { _ in
+                        showWalkthrough = false
+                        vm.meta = JobFiles.readMeta(vm.folder) ?? vm.meta
+                        vm.planVersion += 1
+                    },
+                    onCancel: { showWalkthrough = false }
+                )
             }
         }
         .fullScreenCover(isPresented: $scanning) {
@@ -506,6 +521,8 @@ struct JobView: View {
         switch vm.dockAction {
         case .startScan:
             PrimaryButton("Start scan", icon: "viewfinder") { scanning = true }
+        case .walkthrough:
+            PrimaryButton("Rooms, photos & voice", icon: "square.grid.2x2") { showWalkthrough = true }
         case .scope(let done, let total):
             PrimaryButton("See scope on site · \(done) of \(total)", icon: "arkit") { vm.openScope() }
         case .continueOnSite:
@@ -521,6 +538,7 @@ struct JobView: View {
 
     private var moreMenu: some View {
         Menu {
+            Button { showWalkthrough = true } label: { Label("Rooms, photos & voice", systemImage: "square.grid.2x2") }
             if vm.canReturnVisit {
                 Button { vm.openReturnVisit() } label: { Label("Return visit", systemImage: "viewfinder") }
             }

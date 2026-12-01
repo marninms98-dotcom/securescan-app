@@ -133,7 +133,7 @@ struct JobsListView: View {
             if !lidarSupported {
                 Section {
                 } footer: {
-                    Text("This iPhone has no LiDAR, so it opens jobs but can't scan.")
+                    Text("No LiDAR on this iPhone · build rooms manually, take photos and record voice walk-throughs.")
                         .font(DS.Font.caption)
                         .frame(maxWidth: .infinity)
                         .multilineTextAlignment(.center)
@@ -176,7 +176,7 @@ struct JobsListView: View {
                 .foregroundStyle(.tertiary)
             Text("No jobs yet")
                 .font(DS.Font.headline)
-            Text(lidarSupported ? "Start one when you're on site." : "This iPhone has no LiDAR, so it can't scan.")
+            Text(lidarSupported ? "Start one when you're on site." : "Start a walk-through with rooms, photos and voice notes.")
                 .font(DS.Font.callout)
                 .foregroundStyle(.secondary)
             Spacer()
@@ -187,13 +187,7 @@ struct JobsListView: View {
     }
 
     private var dock: some View {
-        Group {
-            if lidarSupported {
-                PrimaryButton("New job", icon: "plus") { showNewJob = true }
-            } else {
-                PrimaryButton(creatingDemo ? "Making demo job…" : "Try a demo job", icon: "sparkles") { createDemo() }
-            }
-        }
+        PrimaryButton("New job", icon: "plus") { showNewJob = true }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 8)

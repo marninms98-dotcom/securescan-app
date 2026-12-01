@@ -50,6 +50,8 @@ struct SyncStatusSection: View {
     let jobID: UUID
     @ObservedObject private var center = SyncCenter.shared
     @State private var signingIn = false
+    @State private var scope: SecureSuiteJobScope?
+    @State private var scopeExpanded = false
 
     var body: some View {
         if center.isConfigured && center.status(jobID) != .off {
@@ -65,6 +67,13 @@ struct SyncStatusSection: View {
                         .font(DS.Font.body)
                     }
                     .disabled(!center.canLink)
+                    if center.signedIn {
+                        Button { center.submitJobToOffice(jobID) } label: {
+                            Label("Save & sync to office now", systemImage: "icloud.and.arrow.up")
+                                .font(DS.Font.bodyBold)
+                                .foregroundStyle(DS.Color.accent)
+                        }
+                    }
                 } else if center.canLink {
                     Button { center.linkingJob = jobID } label: {
                         Label {
@@ -77,6 +86,16 @@ struct SyncStatusSection: View {
                 }
             } header: {
                 Text("SecureSuite")
+            }
+            .task(id: center.linkVersion) {
+                if let link = center.link(for: jobID) {
+                    scope = await center.fetchJobScope(jobID: link.jobID)
+                } else {
+                    scope = nil
+                }
+            }
+            if let scope {
+                ScopeOfWorksSection(scope: scope, expanded: $scopeExpanded)
             }
         }
     }
