@@ -97,5 +97,66 @@ final class SyncPlanSanitizerTests: XCTestCase {
         XCTAssertEqual(parsed?.address, "12 Sample Street, Testwood")
         XCTAssertEqual(parsed?.clientName, "Alex Sample")
         XCTAssertNil(SyncPlanSanitizer.parseDeepLink(URL(string: "https://example.com")!))
+        // Reject wrong host or invalid UUID / control characters.
+        XCTAssertNil(SyncPlanSanitizer.parseDeepLink(URL(string: "securescan://evil?job_id=2CBE6651-3ED5-4772-B795-A99CC4A65933")!))
+        XCTAssertNil(SyncPlanSanitizer.parseDeepLink(URL(string: "securescan://job?job_id=not-a-uuid")!))
+    }
+
+    func testMaterializeWritesBase64ToDiskAndPreservesVisit1() {
+        var written: [String: Data] = ["photos/m1.jpg": Data([0x01, 0x02])]
+        let pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        let jpgBase64 = "/9j/4AAQSkZJRgABAQAAAQABAAD/"
+        let plan: [String: Any] = [
+            "version": 1,
+            "markup": [
+                "readings": [
+                    ["id": "m1", "value": 31.0, "photo": "data:image/jpeg;base64,\(jpgBase64)"],
+                ],
+                "brand": [
+                    "name": "SecureWorks WA",
+                    "logo": "data:image/png;base64,\(pngBase64)",
+                ],
+            ],
+        ]
+        let stripped = SyncPlanSanitizer.materializeAndStripInlinePhotos(
+            plan,
+            fileExists: { written[$0] != nil },
+            writeFile: { path, data in
+                written[path] = data
+                return true
+            }
+        )
+        let markup = stripped["markup"] as? [String: Any]
+        let readings = markup?["readings"] as? [[String: Any]]
+        let readingPath = readings?[0]["photo"] as? String
+        XCTAssertNotNil(readingPath)
+        // Must not overwrite existing Visit 1 file "photos/m1.jpg"
+        XCTAssertNotEqual(readingPath, "photos/m1.jpg")
+        XCTAssertEqual(written["photos/m1.jpg"], Data([0x01, 0x02]))
+        XCTAssertNotNil(readingPath.flatMap { written[$0] })
+
+        // brand.logo must be materialized and rehydratable
+        let brand = markup?["brand"] as? [String: Any]
+        let logoPath = brand?["logo"] as? String
+        XCTAssertNotNil(logoPath)
+        XCTAssertFalse(logoPath?.hasPrefix("data:") ?? true)
+        XCTAssertNotNil(logoPath.flatMap { written[$0] })
+
+        let rehydrated = SyncPlanSanitizer.rehydrateInlinePhotos(stripped) { rel in
+            guard let d = written[rel] else { return nil }
+            let mime = rel.hasSuffix(".png") ? "image/png" : "image/jpeg"
+            return "data:\(mime);base64,\(d.base64EncodedString())"
+        }
+        let rBrand = (rehydrated["markup"] as? [String: Any])?["brand"] as? [String: Any]
+        XCTAssertTrue((rBrand?["logo"] as? String)?.hasPrefix("data:image/png;base64,") ?? false)
+    }
+
+    func testStripPricesHandlesCurrencyFormatsAndGst() {
+        let s = SyncPlanSanitizer.stripPrices("Attend site. Budget A$1,450.00 or AUD 2.5k ($900 ex GST). Check bathroom.")
+        XCTAssertFalse(s.contains("1,450"))
+        XCTAssertFalse(s.contains("2.5k"))
+        XCTAssertFalse(s.contains("$900"))
+        XCTAssertTrue(s.contains("Attend site."))
+        XCTAssertTrue(s.contains("Check bathroom."))
     }
 }

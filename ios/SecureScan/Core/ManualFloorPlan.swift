@@ -249,6 +249,8 @@ enum ManualFloorPlan {
     }
 
     /// Builds or merges a manual plan document, preserving all existing markup (notes, readings, photos, removals, equipment).
+    /// When a room added to the North or West shifts the normalized (minX, minY) origin, translates existing markup
+    /// coordinates by the same delta so previously logged photos, readings, sources and equipment stay in their rooms.
     static func buildDocument(existing: [String: Any]?,
                               id: String,
                               address: String,
@@ -259,7 +261,8 @@ enum ManualFloorPlan {
         let g = buildGeometry(rooms: rooms)
         var doc: [String: Any]
         if let existing, !existing.isEmpty {
-            doc = PlanDocument.merged(existing: existing, geometry: g)
+            let shiftedExisting = shiftExistingMarkupIfOriginMoved(existing: existing, newRooms: g.rooms)
+            doc = PlanDocument.merged(existing: shiftedExisting, geometry: g)
             doc["updatedAt"] = PlanDocument.iso(now)
             if !address.isEmpty { doc["address"] = address }
             if !jobRef.isEmpty { doc["jobRef"] = jobRef }
@@ -279,6 +282,64 @@ enum ManualFloorPlan {
         markup["report"] = report
         doc["markup"] = markup
         return (doc, g)
+    }
+
+    private static func shiftExistingMarkupIfOriginMoved(existing: [String: Any], newRooms: [PlanRoom]) -> [String: Any] {
+        guard let oldRooms = existing["rooms"] as? [[String: Any]], !oldRooms.isEmpty, !newRooms.isEmpty else { return existing }
+        var delta: PlanVec?
+        for nr in newRooms {
+            guard let n0 = nr.polygon.first,
+                  let match = oldRooms.first(where: { ($0["id"] as? String) == nr.id }),
+                  let poly = match["polygon"] as? [Any],
+                  let o0 = Revisit.point(poly.first) else { continue }
+            delta = PlanVec(roundMM(n0.x - o0.x), roundMM(n0.y - o0.y))
+            break
+        }
+        guard let d = delta, abs(d.x) > 0.001 || abs(d.y) > 0.001 else { return existing }
+        var out = existing
+        guard var markup = out["markup"] as? [String: Any] else { return out }
+
+        func shiftPt(_ any: Any?) -> Any? {
+            guard let p = Revisit.point(any) else { return any }
+            return PlanDocument.pt(PlanVec(p.x + d.x, p.y + d.y))
+        }
+        func shiftPoly(_ any: Any?) -> Any? {
+            guard let arr = any as? [Any] else { return any }
+            return arr.compactMap { p -> [Double]? in
+                guard let v = Revisit.point(p) else { return nil }
+                return PlanDocument.pt(PlanVec(v.x + d.x, v.y + d.y))
+            }
+        }
+        func shiftItems(_ key: String) {
+            guard let items = markup[key] as? [[String: Any]] else { return }
+            markup[key] = items.map { item -> [String: Any] in
+                var c = item
+                if c["pos"] != nil { c["pos"] = shiftPt(c["pos"]) }
+                if c["cam"] != nil { c["cam"] = shiftPt(c["cam"]) }
+                if c["polygon"] != nil { c["polygon"] = shiftPoly(c["polygon"]) }
+                if c["area"] != nil { c["area"] = shiftPoly(c["area"]) }
+                return c
+            }
+        }
+        for key in ["readings", "sources", "equipment", "affected", "removals", "floors"] {
+            shiftItems(key)
+        }
+        if var mm = markup["moistureModel"] as? [String: Any],
+           let tweaks = mm["tweaks"] as? [[String: Any]] {
+            mm["tweaks"] = tweaks.map { t -> [String: Any] in
+                var c = t
+                // Only shift plan-space floor/barrier/outline tweaks (wall face tweaks are [along, height]).
+                let kind = (c["kind"] as? String) ?? ""
+                let surf = (c["surface"] as? String) ?? ""
+                if kind == "barrier" || kind == "floorOutline" || (kind == "brush" && surf == "floor") {
+                    if c["points"] != nil { c["points"] = shiftPoly(c["points"]) }
+                }
+                return c
+            }
+            markup["moistureModel"] = mm
+        }
+        out["markup"] = markup
+        return out
     }
 
     private static func mm(_ x: Double) -> Int {

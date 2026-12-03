@@ -25,7 +25,7 @@ struct PhotoCard: Identifiable, Equatable {
 
 @MainActor
 final class CaptureHUDModel: ObservableObject {
-    let engine: CaptureEngine
+    unowned let engine: CaptureEngine
 
     // Tool and aim
     @Published var tool: CaptureTool
@@ -917,6 +917,8 @@ final class CaptureHUDModel: ObservableObject {
             pendingShot = nil
             tray = nil
             persist(.source(s, cause: c, note: sourceNote, confirmed: sourceConfirmed, inside: sourceInside))
+            tool = .moisture
+            showToast("Source marked · tap Scrub to paint wet spread")
         case .roomName:
             let name = roomTyping ? roomOther.trimmingCharacters(in: .whitespaces) : (roomChoice ?? "")
             guard !name.isEmpty else { return }
@@ -1063,7 +1065,13 @@ final class CaptureHUDModel: ObservableObject {
         guard let e = stack.entries.first(where: { $0.id == id }) else { return }
         editingId = id
         readingText = e.title.components(separatedBy: " · ").dropFirst().first?.replacingOccurrences(of: "%", with: "") ?? ""
-        readingMaterial = "wall"
+        // Preserve the item's existing material instead of overwriting with "wall".
+        let low = e.detail.lowercased()
+        if low.contains("skirt") { readingMaterial = "skirting" }
+        else if low.contains("floor") || low.contains("carpet") || low.contains("tile") || low.contains("timber") || low.contains("vinyl") { readingMaterial = "floor" }
+        else if low.contains("ceil") { readingMaterial = "ceiling" }
+        else if low.contains("cab") || low.contains("kick") { readingMaterial = "cabinetry" }
+        else { readingMaterial = "wall" }
         open(.reading)
     }
 
@@ -1141,6 +1149,10 @@ final class CaptureHUDModel: ObservableObject {
         }
     }
 
+    private func currentCameraPos() -> WorldVec? {
+        engine.cameraPosition() ?? aim.camera
+    }
+
     /// The saved marks with the review's selection highlighted.
     func allMarks() -> [OverlayMark] {
         var saved = engine.overlayMarks()
@@ -1152,7 +1164,8 @@ final class CaptureHUDModel: ObservableObject {
         }
         // Nothing shows through a wall; one-sided marks only from their side; cavity marks on the
         // face you're looking at (docs/MARKING.md H).
-        if let cam = engine.aimSample()?.camera {
+        let cam = currentCameraPos()
+        if let cam {
             let w = engine.world
             saved = saved.compactMap { Visibility.prepare($0, camera: cam, world: w) }
         }
@@ -1164,7 +1177,6 @@ final class CaptureHUDModel: ObservableObject {
         var all = saved + draftMarks() + (adjusting ? adjustMarks() : [])
         if models3D {
             // Units near enough are 3D models (tags only here); far ones keep the 2D glyph.
-            let cam = engine.aimSample()?.camera
             all.removeAll { $0.id == "draft-airflow" }
             for i in all.indices {
                 guard case .equipment(let type, _) = all[i].style, let p = all[i].points.first else { continue }
@@ -1178,20 +1190,21 @@ final class CaptureHUDModel: ObservableObject {
 
     // MARK: 3D equipment
 
+    private func sideOnYaw(_ p: WorldVec, cam: WorldVec?) -> Float {
+        guard let c = cam else { return 0 }
+        let v = WorldVec(c.x - p.x, 0, c.z - p.z)
+        return Float(atan2(v.z, -v.x))
+    }
+
     /// The models to draw: saved units (planned ones translucent), the air mover whose airflow is
     /// being aimed (turning live), a unit being twisted, and the ghost on the reticle before placing.
     func equipmentModels() -> [EquipmentModelState] {
-        let cam = engine.aimSample()?.camera
-        func sideOn(_ p: WorldVec) -> Float {
-            guard let c = cam else { return 0 }
-            let v = WorldVec(c.x - p.x, 0, c.z - p.z)
-            return Float(atan2(v.z, -v.x))
-        }
+        let cam = currentCameraPos()
         var out: [EquipmentModelState] = []
         for m in engine.overlayMarks() {
             guard case .equipment(let type, let planned) = m.style, let p = m.points.first else { continue }
             if let c = cam, simd_distance(c, p) > EquipmentModels.maxDistance { continue }
-            var yaw = m.airflow.map(EquipmentModelState.yaw(for:)) ?? sideOn(p)
+            var yaw = m.airflow.map(EquipmentModelState.yaw(for:)) ?? sideOnYaw(p, cam: cam)
             var flow = m.airflow != nil && type == "airMover"
             if airflowFor == m.id, let a = airflowPreview { yaw = EquipmentModelState.yaw(for: a.dir); flow = true }
             if let t = twist, t.id == m.id { yaw += Float(t.angle); flow = type == "airMover" }
@@ -1207,7 +1220,7 @@ final class CaptureHUDModel: ObservableObject {
     var ghost: EquipmentModelState? {
         guard tool == .equipment, tray == nil, airflowFor == nil, retakeFor == nil, existingUnit == nil,
               aim.surface == .floor, aim.blocked == nil, let h = aim.hit else { return nil }
-        let cam = engine.aimSample()?.camera
+        let cam = currentCameraPos()
         var yaw: Float = 0
         if let c = cam { let v = WorldVec(c.x - h.x, 0, c.z - h.z); yaw = Float(atan2(v.z, -v.x)) }
         return EquipmentModelState(id: "ghost", type: equipmentType, position: SIMD3<Float>(Float(h.x), Float(h.y), Float(h.z)),
@@ -1232,7 +1245,7 @@ final class CaptureHUDModel: ObservableObject {
         guard let t = twist else { return }
         twist = nil
         guard let m = engine.overlayMarks().first(where: { $0.id == t.id }) else { return }
-        let base = m.airflow.map(EquipmentModelState.yaw(for:)) ?? 0
+        let base = m.airflow.map(EquipmentModelState.yaw(for:)) ?? (m.points.first.map { sideOnYaw($0, cam: currentCameraPos()) } ?? 0)
         let yaw = Double(base) + t.angle
         if engine.setAirflow(id: t.id, direction: WorldVec(sin(yaw), 0, cos(yaw))) {
             if airflowFor == t.id { airflowFor = nil }

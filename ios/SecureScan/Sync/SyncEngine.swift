@@ -49,33 +49,98 @@ actor SyncEngine {
         do {
             return try await body(token)
         } catch SyncError.http(let code, _) where code == 401 {
-            let again = try await SyncAuth.shared.forceRefresh(client: client)
+            let again = try await SyncAuth.shared.forceRefresh(client: client, failedToken: token)
             return try await body(again)
         }
+    }
+
+    // MARK: Serialized plan.json I/O
+
+    private func readPlanData(_ url: URL) async -> Data? {
+        await withCheckedContinuation { c in
+            MoistureJob.planIO.async { c.resume(returning: try? Data(contentsOf: url)) }
+        }
+    }
+
+    private func writePlanData(_ data: Data, to url: URL) async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            MoistureJob.planIO.async {
+                do {
+                    try data.write(to: url, options: .atomic)
+                    c.resume()
+                } catch {
+                    c.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    /// Materializes inline base64 images from `plan` into real files under `folder/photos/`
+    /// before stripping them for the JSONB `scan_jobs.plan` column.
+    private func preparePlanForCloud(_ plan: [String: Any], folder: JobFolder) -> [String: Any] {
+        let fm = FileManager.default
+        return SyncPlanSanitizer.materializeAndStripInlinePhotos(
+            plan,
+            fileExists: { rel in
+                guard let norm = SyncPaths.normalise(rel), SyncPaths.isSyncable(norm) else { return false }
+                return fm.fileExists(atPath: folder.url.appendingPathComponent(norm).path)
+            },
+            writeFile: { rel, data in
+                guard let norm = SyncPaths.normalise(rel), SyncPaths.isSyncable(norm) else { return false }
+                let dest = folder.url.appendingPathComponent(norm)
+                do {
+                    try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try data.write(to: dest, options: .atomic)
+                    return true
+                } catch {
+                    return false
+                }
+            }
+        )
     }
 
     // MARK: Who and what
 
     func profile(client: SupabaseClient) async throws -> SyncProfile {
         guard let s = await SyncAuth.shared.current() else { throw SyncError.notSignedIn }
-        let uid = s.userID.lowercased()
+        let uid = s.userID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard UUID(uuidString: uid) != nil else { throw SyncError.badResponse }
         let rows = try await withToken(client) { t in
             try await client.rows("GET", "users?select=*&id=eq.\(uid)", token: t)
         }
         return SyncProfile.from(row: rows.first ?? [:], userID: s.userID, email: s.email)
     }
 
-    /// The org's scan jobs, newest change first (no plan, no files: this runs every few minutes).
-    func cloudJobs(client: SupabaseClient) async throws -> [ScanJobRow] {
-        let base = "scan_jobs?deleted_at=is.null&order=updated_at.desc&limit=300&select=id,title,site_address,job_id,revision,updated_at,created_at"
-        return try await withToken(client) { (t: String) async throws -> [ScanJobRow] in
-            do {
-                return try await client.rows("GET", base + ",job:jobs(job_number,client_name)", token: t).compactMap(ScanJobRow.from)
-            } catch SyncError.http(let code, _) where code == 400 || code == 300 {
-                // The embed is not available: the list without job numbers.
-                return try await client.rows("GET", base, token: t).compactMap(ScanJobRow.from)
+    /// The org's scan jobs, newest change first (paginated so orgs with >300 jobs don't miss older jobs).
+    func cloudJobs(client: SupabaseClient) async throws -> (rows: [ScanJobRow], complete: Bool) {
+        let pageSize = 300
+        let maxPages = 5
+        var all: [ScanJobRow] = []
+        var embedSupported = true
+        var complete = true
+        for page in 0..<maxPages {
+            let offset = page * pageSize
+            let base = "scan_jobs?deleted_at=is.null&order=updated_at.desc&limit=\(pageSize)&offset=\(offset)&select=id,title,site_address,job_id,revision,updated_at,created_at"
+            let tryEmbed = embedSupported
+            let (batch, embedOK): ([ScanJobRow], Bool) = try await withToken(client) { (t: String) async throws -> ([ScanJobRow], Bool) in
+                if tryEmbed {
+                    do {
+                        let r = try await client.rows("GET", base + ",job:jobs(job_number,client_name)", token: t).compactMap(ScanJobRow.from)
+                        return (r, true)
+                    } catch SyncError.http(let code, _) where code == 400 || code == 300 {
+                        let r = try await client.rows("GET", base, token: t).compactMap(ScanJobRow.from)
+                        return (r, false)
+                    }
+                }
+                let r = try await client.rows("GET", base, token: t).compactMap(ScanJobRow.from)
+                return (r, false)
             }
+            embedSupported = embedOK
+            all.append(contentsOf: batch)
+            if batch.count < pageSize { break }
+            if page == maxPages - 1 { complete = false }
         }
+        return (all, complete)
     }
 
     func recentSecureSuiteJobs(client: SupabaseClient) async throws -> [SecureSuiteJob] {
@@ -102,19 +167,24 @@ actor SyncEngine {
         guard term.count >= 2 else { return [] }
         let head = "jobs?select=\(secureSuiteJobColumns)&order=created_at.desc&limit=50&"
         return try await withToken(client) { (t: String) async throws -> [SecureSuiteJob] in
+            let direct: [SecureSuiteJob]
             do {
                 let filter = JobPickerFilter.orFilter(term: term, columns: ["job_number", "client_name", "site_address", "site_suburb"])
-                return try await client.rows("GET", head + filter, token: t).compactMap(SecureSuiteJob.from)
+                direct = try await client.rows("GET", head + filter, token: t).compactMap(SecureSuiteJob.from)
             } catch SyncError.http(let code, _) where code == 400 {
                 // job_number is a number column (ilike needs text): search the text columns.
                 let filter = JobPickerFilter.orFilter(term: term, columns: ["client_name", "site_address", "site_suburb"])
-                return try await client.rows("GET", head + filter, token: t).compactMap(SecureSuiteJob.from)
+                direct = try await client.rows("GET", head + filter, token: t).compactMap(SecureSuiteJob.from)
             } catch SyncError.http(let code, _) where code == 401 || code == 403 {
-                if let raw = try? await client.edgeGET("ops-api?action=my_jobs", token: t) {
-                    return SyncPlanSanitizer.parseOpsApiMyJobs(raw).filter { JobPickerFilter.matches(query, job: $0) }
-                }
-                return []
+                direct = []
             }
+            if !direct.isEmpty { return direct }
+            // Postgres RLS returns 200 OK [] for trade users without direct public.jobs access:
+            // fall back to ops-api?action=my_jobs and filter locally.
+            if let raw = try? await client.edgeGET("ops-api?action=my_jobs", token: t) {
+                return SyncPlanSanitizer.parseOpsApiMyJobs(raw).filter { JobPickerFilter.matches(query, job: $0) }
+            }
+            return []
         }
     }
 
@@ -129,10 +199,18 @@ actor SyncEngine {
     }
 
     private func secureSuiteJob(id: String, client: SupabaseClient) async -> SecureSuiteJob? {
+        let cleanID = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard UUID(uuidString: cleanID) != nil else { return nil }
         let rows = try? await withToken(client) { t in
-            try await client.rows("GET", "jobs?select=\(secureSuiteJobColumns)&id=eq.\(id)", token: t)
+            try await client.rows("GET", "jobs?select=\(secureSuiteJobColumns)&id=eq.\(cleanID)", token: t)
         }
-        return rows?.first.flatMap(SecureSuiteJob.from)
+        if let direct = rows?.first.flatMap(SecureSuiteJob.from) { return direct }
+        // Trade fallback: resolve via ops-api if RLS hid public.jobs.
+        if let scope = try? await fetchJobScope(jobID: cleanID, client: client) {
+            return SecureSuiteJob(id: scope.jobID, jobNumber: scope.jobNumber, status: "", type: "",
+                                  clientName: scope.clientName, siteAddress: scope.siteAddress, siteSuburb: "", createdAt: nil)
+        }
+        return nil
     }
 
     // MARK: Is there anything to do?
@@ -148,7 +226,6 @@ actor SyncEngine {
         if Self.scanInProgress(folder) { return false }
         if state.lastRevision == nil { return true }
         if remoteKnown && remoteRevision != state.lastRevision { return true }
-        if remoteKnown && !(state.missing ?? []).isEmpty { return true }
         let local = scan(folder, &state)
         let planSHA = hashOf("plan.json", folder.planURL, &state)
         SyncStateStore.save(state, id)
@@ -176,7 +253,7 @@ actor SyncEngine {
 
     // MARK: Sync one job
 
-    func sync(_ id: UUID, client: SupabaseClient, jobOpen: Bool,
+    func sync(_ id: UUID, client: SupabaseClient, isJobOpen: @escaping @Sendable () async -> Bool,
               progress: @escaping @Sendable (String) -> Void) async throws -> SyncOutcome {
         guard !inFlight.contains(id) else { return SyncOutcome(status: .syncing(nil)) }
         inFlight.insert(id)
@@ -186,7 +263,7 @@ actor SyncEngine {
         var changed = false
         for _ in 0..<4 {
             try Task.checkCancellation()
-            let pass = try await syncOnce(id, folder: folder, client: client, jobOpen: jobOpen, progress: progress)
+            let pass = try await syncOnce(id, folder: folder, client: client, isJobOpen: isJobOpen, progress: progress)
             if pass.changedLocally { changed = true }
             if let status = pass.status { return SyncOutcome(status: status, changedLocally: changed) }
         }
@@ -199,7 +276,8 @@ actor SyncEngine {
         var changedLocally = false
     }
 
-    private func syncOnce(_ id: UUID, folder: JobFolder, client: SupabaseClient, jobOpen: Bool,
+    private func syncOnce(_ id: UUID, folder: JobFolder, client: SupabaseClient,
+                          isJobOpen: @escaping @Sendable () async -> Bool,
                           progress: @escaping @Sendable (String) -> Void) async throws -> Pass {
         var state = SyncStateStore.load(id)
         let idText = id.uuidString.lowercased()
@@ -221,9 +299,9 @@ actor SyncEngine {
                 SyncStateStore.save(state, id)
                 return Pass(status: .removed)
             }
-            let planData = try? Data(contentsOf: folder.planURL)
+            let planData = await readPlanData(folder.planURL)
             let link = SyncLinks.load(id)
-            let cleanPlan = SyncJSON.object(planData).map(SyncPlanSanitizer.stripInlinePhotos) ?? [String: Any]()
+            let cleanPlan = SyncJSON.object(planData).map { preparePlanForCloud($0, folder: folder) } ?? [String: Any]()
             var body: [String: Any] = ["id": idText, "title": title, "site_address": address,
                                        "plan": cleanPlan, "files": [Any]()]
             body["job_id"] = link.map { $0.jobID as Any } ?? NSNull()
@@ -241,8 +319,13 @@ actor SyncEngine {
                 state.pushedTitle = title
                 state.pushedAddress = address
                 SyncStateStore.save(state, id)
-            } catch SyncError.http(let code, _) where code == 409 {
-                // Made by an earlier try whose answer was lost: carry on with it.
+            } catch SyncError.http(let code, let msg) where code == 409 {
+                let low = msg.lowercased()
+                // Only ignore duplicate primary key (made by an earlier try whose answer was lost);
+                // surface FK / constraint errors instead of looping into .busy.
+                if low.contains("foreign key") || low.contains("23503") {
+                    throw SyncError.http(code, msg)
+                }
             }
             return Pass(status: nil)
         }
@@ -257,22 +340,29 @@ actor SyncEngine {
         if let old = state.orgID, old != org { state.uploaded = [:] }
         state.orgID = org
         let remoteMoved = state.lastRevision != row.revision
-        if remoteMoved && jobOpen {
+        if remoteMoved && (await isJobOpen()) {
             SyncStateStore.save(state, id)
             return Pass(status: .waitingForClose)
         }
 
         var changedLocally = false
         let now = Date()
+        // Materialize any newly added inline base64 photos (editor/revisit) to disk BEFORE scanning & uploading!
+        var materializedPlanForUpload: [String: Any]?
+        if let currentPlanData = await readPlanData(folder.planURL),
+           let currentPlan = SyncJSON.object(currentPlanData) {
+            materializedPlanForUpload = preparePlanForCloud(currentPlan, folder: folder)
+        }
+
         var local = scan(folder, &state)
         var diff = SyncDiff.compute(local: local.mapValues(\.sha256), remote: row.files.mapValues(\.sha256), base: state.synced)
-        if jobOpen && !diff.conflicts.isEmpty {
+        if (await isJobOpen()) && !diff.conflicts.isEmpty {
             SyncStateStore.save(state, id)
             return Pass(status: .waitingForClose)
         }
 
         // 2. What the other phones did.
-        if !jobOpen && (remoteMoved || !diff.download.isEmpty || !diff.conflicts.isEmpty) {
+        if !(await isJobOpen()) && (remoteMoved || !diff.download.isEmpty || !diff.conflicts.isEmpty) {
             let todo = diff.download + diff.conflicts
             let fresh = Set(diff.download)
             for (i, path) in todo.enumerated() {
@@ -311,29 +401,43 @@ actor SyncEngine {
 
             if remoteMoved {
                 progress("Merging the plan")
+                // Re-check right before touching plan.json in case the user opened the job mid-download.
+                if await isJobOpen() {
+                    SyncStateStore.save(state, id)
+                    return Pass(status: .waitingForClose, changedLocally: changedLocally)
+                }
                 let planRows = try await withToken(client) { t in
-                    try await client.rows("GET", "scan_jobs?id=eq.\(idText)&select=plan", token: t)
+                    try await client.rows("GET", "scan_jobs?id=eq.\(idText)&select=plan,revision", token: t)
+                }
+                if let fetchedRev = SyncJSON.int(planRows.first?["revision"]), fetchedRev != row.revision {
+                    // Row moved while we were downloading files; re-run cleanly at the new revision.
+                    SyncStateStore.save(state, id)
+                    return Pass(status: nil, changedLocally: changedLocally)
                 }
                 let serverPlan = (planRows.first?["plan"] as? [String: Any]).map { raw in
                     SyncPlanSanitizer.rehydrateInlinePhotos(raw) { rel in JobProcessor.photoDataURL(folder, rel) }
                 }
                 if ScanJobRow.isRealPlan(serverPlan), let serverPlan {
-                    let localData = try? Data(contentsOf: folder.planURL)
+                    let localData = await readPlanData(folder.planURL)
                     let localPlan = SyncJSON.object(localData)
                     let localSHA = hashOf("plan.json", folder.planURL, &state)
                     let localChanged = state.planSHA == nil || localSHA != state.planSHA
                     if !ScanJobRow.isRealPlan(localPlan) || !localChanged {
                         // Nothing new here: theirs.
-                        try PlanDocument.data(serverPlan).write(to: folder.planURL, options: .atomic)
+                        try await writePlanData(PlanDocument.data(serverPlan), to: folder.planURL)
                         state.planSHA = hashOf("plan.json", folder.planURL, &state)
                         changedLocally = true
                     } else if let localPlan, let localData, !SyncJSON.same(localPlan, serverPlan) {
                         // Both changed: every item kept, this phone's plan saved beside it.
                         let merged = PlanMerge.merge(local: localPlan, server: serverPlan)
                         try localData.write(to: folder.url.appendingPathComponent(SyncPaths.planConflictName(now)), options: .atomic)
-                        try PlanDocument.data(merged.plan).write(to: folder.planURL, options: .atomic)
+                        try await writePlanData(PlanDocument.data(merged.plan), to: folder.planURL)
                         state.note = "Merged with changes from another phone · your version kept as a copy"
                         changedLocally = true
+                    }
+                    if let updatedData = await readPlanData(folder.planURL),
+                       let updatedObj = SyncJSON.object(updatedData) {
+                        materializedPlanForUpload = preparePlanForCloud(updatedObj, folder: folder)
                     }
                 }
             }
@@ -348,37 +452,51 @@ actor SyncEngine {
             uploads.append(e)
         }
         uploads = SyncDiff.uploadOrder(uploads)
+        var oversizedSkipped: [String] = []
         for (i, e) in uploads.enumerated() {
             try Task.checkCancellation()
             progress("Uploading \(i + 1) of \(uploads.count)")
             guard let object = SyncPaths.objectPath(org: org, job: idText, relative: e.path) else { continue }
             let file = folder.url.appendingPathComponent(e.path)
             let type = SyncPaths.contentType(for: e.path)
-            try await withToken(client) { t in
-                try await client.upload(file: file, objectPath: object, contentType: type, token: t)
+            do {
+                try await withToken(client) { t in
+                    try await client.upload(file: file, objectPath: object, contentType: type, token: t)
+                }
+                state.uploaded[e.path] = e.sha256
+                SyncStateStore.save(state, id)
+            } catch SyncError.http(let code, let msg) where code == 413 || msg.lowercased().contains("too large") || msg.lowercased().contains("maximum allowed size") {
+                // Never let a single oversized 3D model or full-res photo permanently block plan.json & readings from syncing!
+                oversizedSkipped.append(e.path)
             }
-            state.uploaded[e.path] = e.sha256
-            SyncStateStore.save(state, id)
         }
 
         // 4. The row.
-        let manifest = SyncDiff.manifest(local: local, remote: row.files, removedHere: diff.removedHere)
+        let skippedSet = Set(oversizedSkipped)
+        let localForManifest = local.filter { !skippedSet.contains($0.key) }
+        let manifest = SyncDiff.manifest(local: localForManifest, remote: row.files,
+                                         removedHere: diff.removedHere, removedRemotely: diff.removedRemotely)
         var listed: [String: String] = [:]
         for e in manifest { listed[e.path] = e.sha256 }
         let manifestChanged = listed != row.files.mapValues(\.sha256)
-        let planData = try? Data(contentsOf: folder.planURL)
+        let planData = await readPlanData(folder.planURL)
         let planSHA = hashOf("plan.json", folder.planURL, &state)
         let planChanged = planSHA != state.planSHA
         let linkID = SyncLinks.load(id)?.jobID
-        let linkChanged = linkID != row.jobID
-        let titleChanged = title != row.title || address != row.siteAddress
-        if manifestChanged || planChanged || linkChanged || titleChanged {
+        // Only push link/title/address if changed locally since last sync (don't clobber web edits with stale local metadata).
+        let linkChangedLocally = linkID != state.pushedJobID && linkID != row.jobID
+        let titleChangedLocally = (title != state.pushedTitle || address != state.pushedAddress)
+            && (title != row.title || address != row.siteAddress)
+        if manifestChanged || planChanged || linkChangedLocally || titleChangedLocally {
             var body: [String: Any] = ["files": manifest.map(\.json)]
             if planChanged {
-                body["plan"] = SyncJSON.object(planData).map(SyncPlanSanitizer.stripInlinePhotos) ?? [String: Any]()
+                let clean = materializedPlanForUpload
+                    ?? SyncJSON.object(planData).map { preparePlanForCloud($0, folder: folder) }
+                    ?? [String: Any]()
+                body["plan"] = clean
             }
-            if linkChanged { body["job_id"] = linkID.map { $0 as Any } ?? NSNull() }
-            if titleChanged {
+            if linkChangedLocally { body["job_id"] = linkID.map { $0 as Any } ?? NSNull() }
+            if titleChangedLocally {
                 body["title"] = title
                 body["site_address"] = address
             }
@@ -397,12 +515,15 @@ actor SyncEngine {
             state.lastRevision = row.revision
         }
         state.planSHA = planSHA
-        state.synced = local.mapValues(\.sha256)
+        state.synced = localForManifest.mapValues(\.sha256)
         state.uploaded = [:]
         state.pushedJobID = linkID
         state.pushedTitle = title
         state.pushedAddress = address
         state.missing = manifest.filter { local[$0.path] == nil }.map(\.path)
+        if !oversizedSkipped.isEmpty {
+            state.note = "Plan & readings synced · skipped oversized file (\(oversizedSkipped.joined(separator: ", ")))"
+        }
         state.lastSyncedAt = Date()
         SyncStateStore.save(state, id)
         return Pass(status: .synced(state.lastSyncedAt), changedLocally: changedLocally)
@@ -438,6 +559,7 @@ actor SyncEngine {
                 guard let object = SyncPaths.objectPath(org: row.orgID, job: idText, relative: e.path) else { continue }
                 do {
                     let tmp = try await withToken(client) { t in try await client.download(objectPath: object, token: t) }
+                    defer { try? fm.removeItem(at: tmp) }
                     try Self.place(tmp, at: incoming.appendingPathComponent(e.path))
                 } catch SyncError.http(let code, _) where code == 404 {
                     continue
@@ -451,7 +573,8 @@ actor SyncEngine {
             if JobFiles.readMeta(staged) == nil {
                 let plan = row.plan
                 let rooms = (plan?["rooms"] as? [Any])?.count ?? 0
-                let readings = ((plan?["markup"] as? [String: Any])?["readings"] as? [Any])?.count ?? 0
+                let readings = ((plan?["markup"] as? [String: Any])?["readings"] as? [[String: Any]])?
+                    .filter { (($0["kind"] as? String) ?? "reading") == "reading" }.count ?? 0
                 let meta = JobMeta(id: id, address: row.siteAddress.isEmpty ? row.title : row.siteAddress,
                                    jobRef: (plan?["jobRef"] as? String) ?? "", createdAt: row.createdAt ?? Date(),
                                    roomCount: rooms, totalArea: 0, readingCount: readings, note: nil, demo: nil)

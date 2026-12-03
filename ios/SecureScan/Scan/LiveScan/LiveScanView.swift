@@ -13,12 +13,15 @@ import RoomPlan
 
 struct LiveScanView: View {
     @StateObject private var model: ScanModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var stalled = false
     @State private var confirmClassic = false
     let onClassic: () -> Void
 
-    init(job: JobMeta, onFinished: @escaping (UUID) -> Void, onDiscarded: @escaping () -> Void, onClassic: @escaping () -> Void) {
-        _model = StateObject(wrappedValue: ScanModel(job: job, onFinished: onFinished, onDiscarded: onDiscarded))
+    init(job: JobMeta, deleteFolderOnDiscard: Bool = true,
+         onFinished: @escaping (UUID) -> Void, onDiscarded: @escaping () -> Void, onClassic: @escaping () -> Void) {
+        _model = StateObject(wrappedValue: ScanModel(job: job, deleteFolderOnDiscard: deleteFolderOnDiscard,
+                                                     onFinished: onFinished, onDiscarded: onDiscarded))
         self.onClassic = onClassic
     }
 
@@ -47,6 +50,9 @@ struct LiveScanView: View {
             }
         }
         .statusBarHidden()
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { VoiceRecorder.shared.ensureRunning() }
+        }
         .modifier(ScanDialogs(model: model))
         .confirmationDialog("Switch to the classic scan?", isPresented: $confirmClassic, titleVisibility: .visible) {
             Button("Remove \(model.totalCount) item\(model.totalCount == 1 ? "" : "s") and switch", role: .destructive) {

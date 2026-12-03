@@ -82,19 +82,22 @@ enum MoisturePlan {
         }
         for (k, r) in all.enumerated() {
             let kindName = (r["kind"] as? String) ?? "reading"
-            guard kindName == "reading" || kindName == "boundary", let pos = MoistNum.point(r["pos"]) else { continue }
+            guard kindName == "reading" || kindName == "boundary" else { continue }
+            var resolvedPos = MoistNum.point(r["pos"])
+            let wallId = r["wallId"] as? String
+            if let wid = wallId, let t = MoistNum.number(r["wallT"]), let w = input.walls.first(where: { $0.id == wid }) {
+                resolvedPos = w.a + (w.b - w.a) * t
+            }
+            guard let pos = resolvedPos else { continue }
             var reading = MoistReading(id: (r["id"] as? String) ?? "m\(k + 1)", pos: pos)
             reading.kind = kindName == "boundary" ? .boundary : .reading
             reading.n = (r["n"] as? Int) ?? MoistNum.number(r["n"]).map { Int($0) }
             reading.material = (r["material"] as? String) ?? ""
-            reading.wallId = r["wallId"] as? String
+            reading.wallId = wallId
             reading.height = MoistNum.number(r["height"])
             reading.side = MoistSide.parse(r["side"])
             reading.cam = MoistNum.point(r["cam"])
             reading.reference = (r["reference"] as? Bool) ?? false
-            if let wid = reading.wallId, let t = MoistNum.number(r["wallT"]), let w = input.walls.first(where: { $0.id == wid }) {
-                reading.pos = w.a + (w.b - w.a) * t
-            }
             let itemVisit = (r["visit"] as? String) ?? "v1"
             if reading.kind == .boundary {
                 if let v = visit { guard itemVisit == v else { continue } }
@@ -266,7 +269,7 @@ enum MoisturePlan {
             s += "S\(x.id):\(x.type.rawValue):\(p(x.pos)):\(x.wallId ?? ""):\(x.height.map(n) ?? ""):\(x.side?.rawValue ?? ""):\(x.onFloor):\(n(x.intensity)):\(x.intensityFixed)|"
         }
         for r in input.readings {
-            s += "M\(r.id):\(r.kind.rawValue):\(r.value.map(n) ?? ""):\(p(r.pos)):\(r.wallId ?? ""):\(r.height.map(n) ?? ""):\(r.side?.rawValue ?? ""):\(r.material):\(r.reference)|"
+            s += "M\(r.id):\(r.kind.rawValue):\(r.value.map(n) ?? ""):\(p(r.pos)):\(r.wallId ?? ""):\(r.height.map(n) ?? ""):\(r.side?.rawValue ?? ""):\(r.cam.map(p) ?? ""):\(r.material):\(r.reference)|"
         }
         s += "TH\(n(input.thresholds.damp)):\(n(input.thresholds.wet))|"
         for t in input.tweaks { s += "K" + String(describing: json(t).sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }) + "|" }

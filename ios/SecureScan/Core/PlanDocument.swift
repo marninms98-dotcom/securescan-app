@@ -30,11 +30,16 @@ enum PlanDocument {
     static func r4(_ x: Double) -> Double { x.isFinite ? (x * 10000).rounded() / 10000 : 0 }
     static func pt(_ v: PlanVec) -> [Double] { [r3(v.x), r3(v.y)] }
 
-    /// Reads a JSON number whether it arrived as Int, Double or NSNumber.
+    /// Reads a JSON number whether it arrived as Int, Double or NSNumber (rejecting Booleans and non-finite values).
     static func number(_ any: Any?) -> Double? {
-        if let d = any as? Double { return d }
+        if any is Bool { return nil }
+        if let d = any as? Double { return d.isFinite ? d : nil }
         if let i = any as? Int { return Double(i) }
-        if let n = any as? NSNumber { return n.doubleValue }
+        if let n = any as? NSNumber {
+            if CFGetTypeID(n) == CFBooleanGetTypeID() { return nil }
+            let v = n.doubleValue
+            return v.isFinite ? v : nil
+        }
         return nil
     }
 
@@ -85,6 +90,7 @@ enum PlanDocument {
             "takenAt": r.takenAt,
             "source": "ar",
         ]
+        if let s = r.status { d["status"] = s }
         applyGeometry(to: &d, from: r)
         return d
     }
@@ -242,6 +248,7 @@ enum PlanDocument {
         d["wallId"] = r.wallId.map { $0 as Any } ?? NSNull()
         d["wallT"] = r.wallT.map { r4($0) as Any } ?? NSNull()
         d["height"] = r.height.map { r3($0) as Any } ?? NSNull()
+        if let s = r.side { d["side"] = s }
         if let c = r.cam { d["cam"] = pt(c) } else { d.removeValue(forKey: "cam") }
     }
 

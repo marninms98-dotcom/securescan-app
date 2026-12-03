@@ -33,6 +33,7 @@ struct SyncFileEntry: Equatable {
     /// From one element of the row's `files`; nil when path or sha256 is missing or the path is unsafe.
     init?(json: [String: Any]) {
         guard let raw = json["path"] as? String, let path = SyncPaths.normalise(raw),
+              SyncPaths.isSyncable(path),
               let sha = json["sha256"] as? String, !sha.isEmpty else { return nil }
         self.path = path
         self.kind = (json["kind"] as? String) ?? SyncPaths.kind(for: path)
@@ -63,6 +64,9 @@ struct SyncDiff: Equatable {
     /// Synced before and since removed on this phone (a deleted photo): left
     /// out of the new manifest. The stored object is never deleted.
     var removedHere: [String] = []
+    /// Synced before and since removed on another phone while unchanged here:
+    /// do not re-upload or resurrect in the manifest.
+    var removedRemotely: [String] = []
 
     static func compute(local: [String: String], remote: [String: String], base: [String: String]) -> SyncDiff {
         var d = SyncDiff()
@@ -73,8 +77,8 @@ struct SyncDiff: Equatable {
                 if r == b { d.upload.append(path) }
                 else if l == b { d.download.append(path) }
                 else { d.conflicts.append(path) }
-            } else if l != nil {
-                d.upload.append(path)
+            } else if let l {
+                if b == l { d.removedRemotely.append(path) } else { d.upload.append(path) }
             } else if let r {
                 if b == r { d.removedHere.append(path) } else { d.download.append(path) }
             }
@@ -82,12 +86,13 @@ struct SyncDiff: Equatable {
         return d
     }
 
-    /// The manifest to write: every local file, plus every listed file this
+    /// The manifest to write: every local file (except files removed remotely), plus every listed file this
     /// phone does not have (a download that has not finished must never drop
     /// another phone's photo from the list), minus files removed here.
     static func manifest(local: [String: SyncFileEntry], remote: [String: SyncFileEntry],
-                         removedHere: [String]) -> [SyncFileEntry] {
+                         removedHere: [String], removedRemotely: [String] = []) -> [SyncFileEntry] {
         var out = local
+        for p in removedRemotely { out.removeValue(forKey: p) }
         let removed = Set(removedHere)
         for (p, e) in remote where out[p] == nil && !removed.contains(p) { out[p] = e }
         return out.values.sorted { $0.path < $1.path }

@@ -329,4 +329,19 @@ final class MoistureModelTests: XCTestCase {
         XCTAssertTrue(ff.contains { gw.cells[$0.cell].row == 0 && gw.cells[$0.cell].surface == .cavity })
         XCTAssertFalse(ff.contains { gw.cells[$0.cell].z > 1.06 })
     }
+
+    func testReadingCellsPreservedAgainstDryNeighbor() {
+        var input = MoistFixtures.oneRoom(.carpet)
+        input.sources = [MoistFixtures.floorSource(MoistVec(2.0, 2.0))]
+        input.readings = [
+            MoistReading(id: "rWet", value: 55, pos: MoistVec(2.2, 2.0)),
+            MoistReading(id: "rDry", value: 9, pos: MoistVec(2.6, 2.0)),
+        ]
+        let r = MoistModel.run(input)
+        // Wet reading cell must stay wet even right next to a dry reading cell.
+        let wetAtWet = r.wetness(floor: MoistVec(2.2, 2.0)) ?? 0
+        let wetAtDry = r.wetness(floor: MoistVec(2.6, 2.0)) ?? 1
+        XCTAssertGreaterThanOrEqual(wetAtWet, MoistScale.wetLevel)
+        XCTAssertLessThan(wetAtDry, MoistScale.dampLevel)
+    }
 }

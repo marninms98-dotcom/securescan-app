@@ -426,7 +426,7 @@ struct EquipmentLayer: UIViewRepresentable {
 
 final class EquipmentLayerView: SCNView {
     weak var hud: CaptureHUDModel?
-    private var link: CADisplayLink?
+    nonisolated(unsafe) private var link: CADisplayLink?
     private let cameraNode = SCNNode()
     private var nodes: [String: (state: EquipmentModelState, node: SCNNode)] = [:]
     /// The scanned walls as invisible depth-only geometry: a unit in the next room is hidden
@@ -441,8 +441,8 @@ final class EquipmentLayerView: SCNView {
         isOpaque = false
         antialiasingMode = .multisampling4X
         isUserInteractionEnabled = false
-        rendersContinuously = true
-        isPlaying = true
+        rendersContinuously = false
+        isPlaying = false
         let s = SCNScene()
         s.background.contents = UIColor.clear
         s.lightingEnvironment.contents = Self.environment
@@ -464,7 +464,8 @@ final class EquipmentLayerView: SCNView {
         s.rootNode.addChildNode(occluders)
         scene = s
         pointOfView = cameraNode
-        let l = CADisplayLink(target: self, selector: #selector(step))
+        let proxy = DisplayLinkProxy { [weak self] in self?.update() }
+        let l = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick))
         l.add(to: .main, forMode: .common)
         link = l
     }
@@ -475,20 +476,28 @@ final class EquipmentLayerView: SCNView {
 
     deinit { link?.invalidate() }
 
-    @objc private func step() { update() }
-
     private func update() {
         guard let hud, bounds.width > 0, let cam = hud.engine.camera3D(viewport: bounds.size) else {
             isHidden = true
+            rendersContinuously = false
+            isPlaying = false
             if hud?.models3D == true { hud?.models3D = false }
             return
         }
-        isHidden = false
         if !hud.models3D { hud.models3D = true }
+        let states = hud.equipmentModels()
+        if states.isEmpty && nodes.isEmpty {
+            isHidden = true
+            rendersContinuously = false
+            isPlaying = false
+            return
+        }
+        isHidden = false
+        rendersContinuously = true
+        isPlaying = true
         cameraNode.simdTransform = cam.view.inverse
         cameraNode.camera?.projectionTransform = SCNMatrix4(cam.projection)
         updateOccluders(hud.engine.world)
-        let states = hud.equipmentModels()
         let ids = Set(states.map(\.id))
         for (id, e) in nodes where !ids.contains(id) { e.node.removeFromParentNode(); nodes[id] = nil }
         for st in states {
@@ -552,4 +561,10 @@ final class EquipmentLayerView: SCNView {
             ctx.cgContext.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: 128), options: [])
         }
     }()
+}
+
+private final class DisplayLinkProxy: NSObject {
+    private let handler: () -> Void
+    init(_ handler: @escaping () -> Void) { self.handler = handler }
+    @objc func tick() { handler() }
 }

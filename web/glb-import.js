@@ -397,6 +397,9 @@
     if (!doc.bin) fail('The .glb file has no binary data chunk, so its geometry cannot be read.');
     var warnings = [], budget = { v: 0 };
 
+    var usedIds = {};
+    function uniqueId(id) { var k = id, n = 2; while (usedIds[k]) k = id + '-' + (n++); usedIds[k] = true; return k; }
+
     // -------- walls
     var floorYs = [];
     var walls = c.walls.sort(byIndex).map(function (it) {
@@ -404,7 +407,8 @@
       var rect = orientedRect(planPoints(geo.pos));
       var h = rect.long / 2, u = rect.u;
       floorYs.push(yr[0]);
-      return { node: it.name, id: 'w' + (/^Wall_(\d+)$/i.test(it.name) ? numSuffix(it.name) : slug(it.name)), a: [rect.center[0] - u[0] * h, rect.center[1] - u[1] * h], b: [rect.center[0] + u[0] * h, rect.center[1] + u[1] * h], thickness: rect.short, height: yr[1] - yr[0], y0: yr[0] };
+      var baseId = 'w' + (/^Wall_(\d+)$/i.test(it.name) ? numSuffix(it.name) : slug(it.name));
+      return { node: it.name, id: uniqueId(baseId), a: [rect.center[0] - u[0] * h, rect.center[1] - u[1] * h], b: [rect.center[0] + u[0] * h, rect.center[1] + u[1] * h], thickness: rect.short, height: yr[1] - yr[0], y0: yr[0] };
     });
     var joints = c.joints.map(function (it) {
       var geo = meshGeometry(doc, it, budget), rect = orientedRect(planPoints(geo.pos));
@@ -422,6 +426,7 @@
       };
       var ca = cand(w.a), cb = cand(w.b), best = null;
       var dx0 = w.b[0] - w.a[0], dy0 = w.b[1] - w.a[1], L0 = Math.hypot(dx0, dy0);
+      if (L0 < 1e-9) return;
       ca.forEach(function (x) { cb.forEach(function (y) {
         if (x.j && y.j && x.j === y.j) return;
         var a = x.j ? x.j.c : w.a, b = y.j ? y.j.c : w.b;
@@ -434,8 +439,6 @@
       if (best && best.y.j) { w.b = best.y.j.c.slice(); w.bJoint = best.y.j.name; }
     });
     // merge any remaining near-coincident free ends (walls meeting without a joint post)
-    var free = [];
-    walls.forEach(function (w) { ['a', 'b'].forEach(function (e) { if (!w[e + 'Joint']) free.push({ w: w, e: e }); }); });
     walls.forEach(function (w) { ['a', 'b'].forEach(function (e) {
       if (w[e + 'Joint']) return;
       walls.forEach(function (o) { if (o === w) return; ['a', 'b'].forEach(function (oe) {
@@ -473,9 +476,9 @@
         var score = d + Math.max(0, (hi - lo) - overlap);
         if (!best || score < best.score) best = { score: score, w: w, L: L, ux: ux, uy: uy, sa: sa, sb: sb };
       });
-      var id = 'o-' + type + '-' + (/_(\d+)$/.test(it.name) ? numSuffix(it.name) : slug(it.name));
-      var op = { id: id, type: type, wallId: null, a: a, b: b, height: yr[1] - yr[0], sill: type === 'window' ? Math.max(0, yr[0] - floorY) : 0 };
-      if (type !== 'window') op.height = yr[1] - floorY;   // doors measured from the floor surface
+      var id = uniqueId('o-' + type + '-' + (/_(\d+)$/.test(it.name) ? numSuffix(it.name) : slug(it.name)));
+      var op = { id: id, type: type, wallId: null, a: a, b: b, height: Math.max(0, yr[1] - yr[0]), sill: type === 'window' ? Math.max(0, yr[0] - floorY) : 0 };
+      if (type !== 'window') op.height = Math.max(0, yr[1] - floorY);   // doors measured from the floor surface
       if (best) {
         var w = best.w, clamp = function (s) { return Math.max(0, Math.min(best.L, s)); };
         var s0 = clamp(Math.min(best.sa, best.sb)), s1 = clamp(Math.max(best.sa, best.sb));
@@ -490,8 +493,6 @@
     c.openings.sort(byIndex).forEach(function (it) { addOpening(it, 'opening'); });
 
     // -------- rooms
-    var usedIds = {};
-    function uniqueId(id) { var k = id, n = 2; while (usedIds[k]) k = id + '-' + (n++); usedIds[k] = true; return k; }
     var rooms = [];
     floorGeo.forEach(function (f) {
       var poly = simplify(floorOutline(f.geo.pos, f.geo.tris));

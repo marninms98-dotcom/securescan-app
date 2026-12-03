@@ -37,7 +37,7 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
     var onReady: ((Set<String>, Bool) -> Void)?
     /// nil until the first load; then whether the editor has setPricesVisible.
     private(set) var hidesPrices: Bool?
-    private var pricesObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var pricesObserver: NSObjectProtocol?
     var loadedVersion = 0
 
     private var webView: WKWebView?
@@ -54,6 +54,10 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    deinit {
+        if let o = pricesObserver { NotificationCenter.default.removeObserver(o) }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -226,10 +230,30 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
         let address = plan["address"] as? String
         let jobRef = plan["jobRef"] as? String
         ioQueue.async { [weak self] in
-            guard let clean = PlanDocument.sanitised(plan) as? [String: Any],
-                  JSONSerialization.isValidJSONObject(clean),
-                  let data = try? PlanDocument.data(clean) else {
+            guard var clean = PlanDocument.sanitised(plan) as? [String: Any],
+                  JSONSerialization.isValidJSONObject(clean) else {
                 print("plan.json save skipped: the editor sent a document that is not valid JSON")
+                return
+            }
+            // Preserve the latest solved markup.moistureModel written by MoistureJob if the WebView didn't carry it.
+            if let diskData = try? Data(contentsOf: url),
+               let diskPlan = (try? JSONSerialization.jsonObject(with: diskData)) as? [String: Any],
+               let diskMarkup = diskPlan["markup"] as? [String: Any],
+               let diskMM = diskMarkup["moistureModel"] as? [String: Any] {
+                var cm = (clean["markup"] as? [String: Any]) ?? [:]
+                if cm["moistureModel"] == nil {
+                    cm["moistureModel"] = diskMM
+                    clean["markup"] = cm
+                } else if var cmm = cm["moistureModel"] as? [String: Any],
+                          cmm["solved"] == nil, let diskSolved = diskMM["solved"] {
+                    cmm["solved"] = diskSolved
+                    if cmm["params"] == nil, let dp = diskMM["params"] { cmm["params"] = dp }
+                    cm["moistureModel"] = cmm
+                    clean["markup"] = cm
+                }
+            }
+            guard let data = try? PlanDocument.data(clean) else {
+                print("plan.json save skipped: could not serialize plan")
                 return
             }
             do {
@@ -245,6 +269,17 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
 
     // MARK: Export
 
+    private static func pruneOldTemp(subdir: String) {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(subdir, isDirectory: true)
+        guard let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        let cutoff = Date().addingTimeInterval(-24 * 3600)
+        for u in items {
+            let mtime = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            if mtime < cutoff { try? fm.removeItem(at: u) }
+        }
+    }
+
     private func handleExport(_ body: [String: Any]) {
         let filename = Self.safeFilename((body["filename"] as? String) ?? "SecureScan-export")
         let mime = (body["mime"] as? String) ?? "application/octet-stream"
@@ -254,6 +289,8 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
         }
         let payload = b64
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            Self.pruneOldTemp(subdir: "exports")
+            Self.pruneOldTemp(subdir: "packs")
             guard let data = Data(base64Encoded: payload, options: .ignoreUnknownCharacters) else {
                 Task { @MainActor [weak self] in self?.showError("The export could not be read.") }
                 return
@@ -325,9 +362,15 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
     /// automated check; the Export sheet sends the same two values in its message).
     func editorReport() async -> (html: String, links: ReportLinks?)? {
         guard isReady, let webView else { return nil }
+        let js = """
+        var s = window.SecureScan;
+        if (!s || !s.reportHTML) { return null; }
+        var html = typeof s.reportHTMLFlat === 'function' ? await s.reportHTMLFlat() : s.reportHTML();
+        return { html: html, links: s.reportLinks() };
+        """
         let value: Any? = await withCheckedContinuation { (c: CheckedContinuation<Any?, Never>) in
             webView.callAsyncJavaScript(
-                "return { html: window.SecureScan.reportHTML(), links: window.SecureScan.reportLinks() };",
+                js,
                 arguments: [:], in: nil, in: .page,
                 completionHandler: { result in
                     if case .success(let v) = result { c.resume(returning: v) } else { c.resume(returning: nil) }
@@ -382,17 +425,18 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
         case failed
     }
 
-    /// SecureScan.reportHTML(kind) / reportLinks(kind). An editor without the
+    /// SecureScan.reportHTMLFlat(kind) / reportLinks(kind). An editor without the
     /// argument form gives its one report for inspection / monitoring / final
     /// (legacy) and nothing for the quote - never a stand-in quote.
     func documentSource(_ kind: DocumentKind) async -> DocumentSource {
         guard isReady, let webView else { return .failed }
         let js = Self.kindsJS + """
+        var make = typeof s.reportHTMLFlat === 'function' ? s.reportHTMLFlat : s.reportHTML;
         if (kinds.indexOf(kind) < 0) {
           if (kind === 'quote' || kind === 'scope' || kinds.length) { return { unsupported: true }; }
-          return { html: s.reportHTML(), links: s.reportLinks(), legacy: true };
+          return { html: await make(), links: s.reportLinks(), legacy: true };
         }
-        return { html: s.reportHTML(kind), links: s.reportLinks(kind) };
+        return { html: await make(kind), links: s.reportLinks(kind) };
         """
         let value: Any? = await withCheckedContinuation { (c: CheckedContinuation<Any?, Never>) in
             webView.callAsyncJavaScript(js, arguments: ["kind": kind.rawValue], in: nil, in: .page) { result in
@@ -645,6 +689,7 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
     }
 
     private func makePDF(html: String, to url: URL) {
+        pdfRenderer?.cancel()
         let renderer = HTMLPDFRenderer()
         pdfRenderer = renderer
         renderer.render(html: html, host: view) { [weak self] result in

@@ -122,8 +122,9 @@ enum Revisit {
         if let last = h.last {
             r["value"] = last["value"]
             if let t = last["takenAt"] { r["takenAt"] = t }
-            if let p = last["photo"] { r["photo"] = p }
+            if let p = last["photo"] { r["photo"] = p } else { r["photo"] = NSNull(); r.removeValue(forKey: "photoFile") }
         }
+        r["updated"] = PlanDocument.iso(Date())
         readings[i] = r
         markup["readings"] = readings
         doc["markup"] = markup
@@ -147,6 +148,7 @@ enum Revisit {
         guard let i = eq.firstIndex(where: { ($0["id"] as? String) == id }) else { return nil }
         eq[i]["removed"] = visit
         eq[i]["removedAt"] = at
+        eq[i]["updated"] = at
         markup["equipment"] = eq
         doc["markup"] = markup
         return doc
@@ -162,6 +164,7 @@ enum Revisit {
         guard let i = rem.firstIndex(where: { ($0["id"] as? String) == id }) else { return nil }
         rem[i]["status"] = "done"
         rem[i]["doneVisit"] = visit
+        rem[i]["updated"] = takenAt
         if let photo, !photo.isEmpty {
             var photos = rem[i]["photos"] as? [[String: Any]] ?? []
             var p: [String: Any] = ["visit": visit, "photo": photo, "takenAt": takenAt, "stage": "after"]

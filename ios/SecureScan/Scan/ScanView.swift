@@ -14,9 +14,11 @@ struct ScanView: View {
     @Environment(\.scenePhase) private var scenePhase
     private let preview: Bool
 
-    init(job: JobMeta, preview: Bool = false, onFinished: @escaping (UUID) -> Void, onDiscarded: @escaping () -> Void) {
+    init(job: JobMeta, preview: Bool = false, deleteFolderOnDiscard: Bool = true,
+         onFinished: @escaping (UUID) -> Void, onDiscarded: @escaping () -> Void) {
         self.preview = preview
-        _model = StateObject(wrappedValue: ScanModel(job: job, preview: preview, onFinished: onFinished, onDiscarded: onDiscarded))
+        _model = StateObject(wrappedValue: ScanModel(job: job, preview: preview, deleteFolderOnDiscard: deleteFolderOnDiscard,
+                                                     onFinished: onFinished, onDiscarded: onDiscarded))
     }
 
     var body: some View {

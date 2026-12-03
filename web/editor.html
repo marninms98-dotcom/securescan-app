@@ -378,6 +378,21 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 .rp .rp-sect table.rp-kv td { width: 177px; } .rp .rp-sect table.rp-kv td.k { width: 78px; }
 .rp-sect b { font-weight: 700; color: var(--ink); }
 .rp-sdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px; vertical-align: .5px; }
+.rp-sdot.confirmed { background: #2e7d4f; }
+.rp-sdot.reported { background: #b7791f; }
+.rp-sdot.unconfirmed { background: #7C8B95; }
+.rp .rp-sect th.rp-w26 { width: 26px; }
+.rp .rp-sect th.rp-w38 { width: 38px; }
+.rp .rp-sect th.rp-w62 { width: 62px; }
+.rp .rp-sect th.rp-w78 { width: 78px; }
+.rp .rp-sect th.rp-w80 { width: 80px; }
+.rp .rp-sect th.rp-w96 { width: 96px; }
+.rp .rp-sect th.rp-w118 { width: 118px; }
+.rp .rp-sect th.rp-w150 { width: 150px; }
+.rp td.rp-nowrap { white-space: nowrap; padding-right: 14px; }
+.rp-mmodel { border: .6px solid var(--ln); border-left: 2.5px solid #1b73c8; background: #f5f9fe; padding: 8px 10px; margin: 10px 0 12px; font-size: 8.4px; line-height: 1.45; }
+.rp-mmodel b { color: var(--ink); }
+.rp-mmodel .rp-mmnote { color: var(--sub); font-size: 7.5px; margin-top: 4px; }
 .rp-snote { border: .6px solid var(--ln); border-top: 0; padding: 5px 8px; font-size: 7.8px; color: var(--sub); }
 .rp-sq { list-style: none; margin: 0; padding: 0; }
 .rp-sq li { position: relative; padding-left: 13px; margin: 0 0 4.5px; } .rp-sq li:last-child { margin: 0; }
@@ -1026,6 +1041,9 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
     if (!doc.bin) fail('The .glb file has no binary data chunk, so its geometry cannot be read.');
     var warnings = [], budget = { v: 0 };
 
+    var usedIds = {};
+    function uniqueId(id) { var k = id, n = 2; while (usedIds[k]) k = id + '-' + (n++); usedIds[k] = true; return k; }
+
     // -------- walls
     var floorYs = [];
     var walls = c.walls.sort(byIndex).map(function (it) {
@@ -1033,7 +1051,8 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
       var rect = orientedRect(planPoints(geo.pos));
       var h = rect.long / 2, u = rect.u;
       floorYs.push(yr[0]);
-      return { node: it.name, id: 'w' + (/^Wall_(\d+)$/i.test(it.name) ? numSuffix(it.name) : slug(it.name)), a: [rect.center[0] - u[0] * h, rect.center[1] - u[1] * h], b: [rect.center[0] + u[0] * h, rect.center[1] + u[1] * h], thickness: rect.short, height: yr[1] - yr[0], y0: yr[0] };
+      var baseId = 'w' + (/^Wall_(\d+)$/i.test(it.name) ? numSuffix(it.name) : slug(it.name));
+      return { node: it.name, id: uniqueId(baseId), a: [rect.center[0] - u[0] * h, rect.center[1] - u[1] * h], b: [rect.center[0] + u[0] * h, rect.center[1] + u[1] * h], thickness: rect.short, height: yr[1] - yr[0], y0: yr[0] };
     });
     var joints = c.joints.map(function (it) {
       var geo = meshGeometry(doc, it, budget), rect = orientedRect(planPoints(geo.pos));
@@ -1051,6 +1070,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
       };
       var ca = cand(w.a), cb = cand(w.b), best = null;
       var dx0 = w.b[0] - w.a[0], dy0 = w.b[1] - w.a[1], L0 = Math.hypot(dx0, dy0);
+      if (L0 < 1e-9) return;
       ca.forEach(function (x) { cb.forEach(function (y) {
         if (x.j && y.j && x.j === y.j) return;
         var a = x.j ? x.j.c : w.a, b = y.j ? y.j.c : w.b;
@@ -1063,8 +1083,6 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
       if (best && best.y.j) { w.b = best.y.j.c.slice(); w.bJoint = best.y.j.name; }
     });
     // merge any remaining near-coincident free ends (walls meeting without a joint post)
-    var free = [];
-    walls.forEach(function (w) { ['a', 'b'].forEach(function (e) { if (!w[e + 'Joint']) free.push({ w: w, e: e }); }); });
     walls.forEach(function (w) { ['a', 'b'].forEach(function (e) {
       if (w[e + 'Joint']) return;
       walls.forEach(function (o) { if (o === w) return; ['a', 'b'].forEach(function (oe) {
@@ -1102,9 +1120,9 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
         var score = d + Math.max(0, (hi - lo) - overlap);
         if (!best || score < best.score) best = { score: score, w: w, L: L, ux: ux, uy: uy, sa: sa, sb: sb };
       });
-      var id = 'o-' + type + '-' + (/_(\d+)$/.test(it.name) ? numSuffix(it.name) : slug(it.name));
-      var op = { id: id, type: type, wallId: null, a: a, b: b, height: yr[1] - yr[0], sill: type === 'window' ? Math.max(0, yr[0] - floorY) : 0 };
-      if (type !== 'window') op.height = yr[1] - floorY;   // doors measured from the floor surface
+      var id = uniqueId('o-' + type + '-' + (/_(\d+)$/.test(it.name) ? numSuffix(it.name) : slug(it.name)));
+      var op = { id: id, type: type, wallId: null, a: a, b: b, height: Math.max(0, yr[1] - yr[0]), sill: type === 'window' ? Math.max(0, yr[0] - floorY) : 0 };
+      if (type !== 'window') op.height = Math.max(0, yr[1] - floorY);   // doors measured from the floor surface
       if (best) {
         var w = best.w, clamp = function (s) { return Math.max(0, Math.min(best.L, s)); };
         var s0 = clamp(Math.min(best.sa, best.sb)), s1 = clamp(Math.max(best.sa, best.sb));
@@ -1119,8 +1137,6 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
     c.openings.sort(byIndex).forEach(function (it) { addOpening(it, 'opening'); });
 
     // -------- rooms
-    var usedIds = {};
-    function uniqueId(id) { var k = id, n = 2; while (usedIds[k]) k = id + '-' + (n++); usedIds[k] = true; return k; }
     var rooms = [];
     floorGeo.forEach(function (f) {
       var poly = simplify(floorOutline(f.geo.pos, f.geo.tris));
@@ -1650,7 +1666,126 @@ function setEntry(doc, r, vid, fields) {
 function clearEntry(doc, r, vid) {
   if (!Array.isArray(r.history)) return;
   r.history = r.history.filter(e => !(e && (e.visit || 'v1') === vid));
+  if (!r.history.length) { r.value = null; r.photo = null; return; }
   syncMirror(doc, r);
+}
+const isImageURL = u => typeof u === 'string' && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(u) && !/["'<>\s]/.test(u.slice(0, 128));
+/* Moisture model (markup.moistureModel written by the iOS MoistureEngine & scoper Scrub brush). */
+function moistureModelOf(doc) {
+  const mm = doc && doc.markup && doc.markup.moistureModel;
+  if (!mm || typeof mm !== 'object') return null;
+  const s = mm.solved && typeof mm.solved === 'object' ? mm.solved : null;
+  const validPoly = p => Array.isArray(p) && p.length >= 3 && p.every(isPt);
+  const floors = s && Array.isArray(s.floors) ? s.floors.filter(f => f && typeof f === 'object').map(f => {
+    const rawPolys = Array.isArray(f.polygons) ? f.polygons
+      : (validPoly(f.outer) ? [f.outer, ...(Array.isArray(f.holes) ? f.holes : [])] : []);
+    const polygons = rawPolys.filter(validPoly);
+    return { ...f, polygons, outer: polygons[0] || [], holes: polygons.slice(1) };
+  }).filter(f => f.polygons.length) : [];
+  const normRuns = tl => {
+    if (!Array.isArray(tl) || !tl.length) return [];
+    if (isPt(tl[0])) { const r = tl.filter(isPt); return r.length >= 2 ? [r] : []; }
+    return tl.map(run => Array.isArray(run) ? run.filter(isPt) : []).filter(run => run.length >= 2);
+  };
+  const faces = s && Array.isArray(s.faces) ? s.faces.filter(f => f && typeof f === 'object').map(f => ({
+    ...f, tideLine: normRuns(f.tideLine)
+  })) : [];
+  const hints = s && Array.isArray(s.hints) ? s.hints.map(h => typeof h === 'string' ? { message: h } : h).filter(h => h && typeof h === 'object' && h.message) : [];
+  const suggestions = s && Array.isArray(s.suggestions) ? s.suggestions.filter(x => x && typeof x === 'object') : [];
+  const tweaks = Array.isArray(mm.tweaks) ? mm.tweaks.filter(t => t && typeof t === 'object') : [];
+  const rawTotals = s && s.totals && typeof s.totals === 'object' ? s.totals : null;
+  const totals = rawTotals ? {
+    ...rawTotals,
+    wallLiningM2: rawTotals.wallLiningM2 || rawTotals.wallM2 || null,
+    wallM2: rawTotals.wallM2 || rawTotals.wallLiningM2 || null
+  } : null;
+  const hasSpread = floors.length > 0 || faces.some(f => f.tideLine.length > 0) || !!(totals && ((totals.floorM2 && totals.floorM2.total > 0) || (totals.wallLiningM2 && totals.wallLiningM2.total > 0)));
+  return hasSpread || tweaks.length || hints.length || suggestions.length ? { raw: mm, solved: s, floors, faces, hints, suggestions, tweaks, totals, hasSpread } : null;
+}
+function modelFaceMatch(mm, wallId, sideNum, roomId) {
+  if (!mm || !mm.faces.length) return null;
+  const sideStr = sideNum >= 0 ? 'pos' : 'neg';
+  const sameSide = f => f.side === sideStr || (typeof f.side === 'number' && ((sideNum >= 0 && f.side >= 0) || (sideNum < 0 && f.side < 0))) || (typeof roomId === 'string' && roomId && f.roomId === roomId);
+  return mm.faces.find(f => f.wallId === wallId && sameSide(f))
+    || mm.faces.find(f => f.wallId === wallId && (f.side == null || f.side === '')) || null;
+}
+/* Convert a freehand finger/mouse scrub stroke into a clean, organic, non-self-intersecting polygon (metres). */
+function scrubStrokeToPolygon(rawPts, radius = 0.45) {
+  const pts = (rawPts || []).filter(isPt);
+  if (!pts.length) return null;
+  const r = clamp(radius, 0.2, 1.2);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[0] > x1) x1 = p[0]; if (p[1] > y1) y1 = p[1]; }
+  x0 -= r + 0.16; y0 -= r + 0.16; x1 += r + 0.16; y1 += r + 0.16;
+  const cell = Math.max(0.07, Math.max(x1 - x0, y1 - y0) / 88);
+  const nx = Math.max(4, Math.ceil((x1 - x0) / cell) + 2), ny = Math.max(4, Math.ceil((y1 - y0) / cell) + 2);
+  const grid = new Uint8Array(nx * ny), r2 = r * r;
+  const segD2 = (px, py, a, b) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    const t = l2 > 1e-12 ? clamp(((px - a[0]) * dx + (py - a[1]) * dy) / l2, 0, 1) : 0;
+    const ex = px - (a[0] + t * dx), ey = py - (a[1] + t * dy);
+    return ex * ex + ey * ey;
+  };
+  for (let j = 1; j < ny - 1; j++) {
+    const py = y0 + (j + 0.5) * cell;
+    for (let i = 1; i < nx - 1; i++) {
+      const px = x0 + (i + 0.5) * cell;
+      let hit = false;
+      if (pts.length === 1) hit = (px - pts[0][0]) ** 2 + (py - pts[0][1]) ** 2 <= r2;
+      else for (let k = 0; k < pts.length - 1; k++) if (segD2(px, py, pts[k], pts[k + 1]) <= r2) { hit = true; break; }
+      if (hit) grid[j * nx + i] = 1;
+    }
+  }
+  const at = (i, j) => (i >= 0 && j >= 0 && i < nx && j < ny) ? grid[j * nx + i] : 0;
+  const edges = [];
+  const pushE = (a, b) => edges.push([a, b]);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    if (!at(i, j)) continue;
+    if (!at(i, j - 1)) pushE([i, j], [i + 1, j]);
+    if (!at(i + 1, j)) pushE([i + 1, j], [i + 1, j + 1]);
+    if (!at(i, j + 1)) pushE([i + 1, j + 1], [i, j + 1]);
+    if (!at(i - 1, j)) pushE([i, j + 1], [i, j]);
+  }
+  if (!edges.length) return null;
+  const adj = new Map();
+  edges.forEach((e, idx) => { const k = e[0][0] + ',' + e[0][1]; if (!adj.has(k)) adj.set(k, []); adj.get(k).push(idx); });
+  const used = new Uint8Array(edges.length), loops = [];
+  for (let i = 0; i < edges.length; i++) {
+    if (used[i]) continue;
+    const loop = [];
+    let cur = i, guard = edges.length + 2;
+    while (!used[cur] && guard-- > 0) {
+      used[cur] = 1;
+      loop.push([x0 + edges[cur][0][0] * cell, y0 + edges[cur][0][1] * cell]);
+      const next = (adj.get(edges[cur][1][0] + ',' + edges[cur][1][1]) || []).find(idx => !used[idx]);
+      if (next == null) break;
+      cur = next;
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  if (!loops.length) return null;
+  loops.sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)));
+  let poly = loops[0];
+  // 2 passes of light Laplacian smoothing for organic brush feel
+  for (let pass = 0; pass < 2; pass++) {
+    const n = poly.length, next = [];
+    for (let i = 0; i < n; i++) {
+      const a = poly[(i - 1 + n) % n], b = poly[i], c = poly[(i + 1) % n];
+      next.push([0.25 * a[0] + 0.5 * b[0] + 0.25 * c[0], 0.25 * a[1] + 0.5 * b[1] + 0.25 * c[1]]);
+    }
+    poly = next;
+  }
+  // Simplify via iterative vertex pruning (keep organic curve without bloat)
+  const eps = Math.max(0.04, cell * 0.65);
+  let changed = true;
+  while (changed && poly.length > 6) {
+    changed = false;
+    for (let i = 0; i < poly.length && poly.length > 6; i++) {
+      const a = poly[(i - 1 + poly.length) % poly.length], b = poly[i], c = poly[(i + 1) % poly.length];
+      if (closestOnSegment(b, a, c).dist < eps) { poly.splice(i, 1); changed = true; i--; }
+    }
+  }
+  return poly.map(p => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]);
 }
 /* Drying goal for display: a value, or the reference reading plus a margin. Not a standard. */
 function goalOf(doc) {
@@ -2019,11 +2154,26 @@ function renderPlan(doc, geo, opt) {
   if (mk) for (const x of m.removals.filter(isFloorRemoval)) hits.push({ kind: 'removal', id: x.id, poly: x.area.map(S) });
   if (mk) for (const t of floorThresholdsOf(m)) hits.push({ kind: 'threshold', id: t.id, seg: [S(t.a), S(t.b)] });
 
-  // ---- affected areas ----
+  // ---- affected areas & moisture model floor spread ----
+  const mm = mk && layers.moisture !== false && layers.affected !== false ? moistureModelOf(doc) : null;
+  let modelFloorUsed = false;
+  if (mm && mm.floors.length && !opt.works) {
+    for (const flm of mm.floors) {
+      const d = flm.polygons.map(p => pathD(p.map(S))).join('');
+      if (!d) continue;
+      out.affected.push(`<g class="moisture-model" data-room="${esc(flm.roomId || '')}"><path d="${d}" fill="#1b73c8" fill-opacity=".14" fill-rule="evenodd"/><path d="${d}" fill="none" stroke="#1b73c8" stroke-width="1.2" stroke-opacity=".55" stroke-dasharray="4 3" stroke-linejoin="round"/></g>`);
+      modelFloorUsed = true;
+    }
+  }
   const affected = mk && layers.affected ? m.affected.filter(a => Array.isArray(a.polygon) && a.polygon.length >= 3 && a.polygon.every(isPt)) : [];
+  let scrubbedUsed = false;
   for (const a of affected) {
     const d = pathD(a.polygon.map(S));
-    out.affected.push(`<g class="affected" data-id="${esc(a.id)}"><path d="${d}" fill="${C.water}" fill-opacity=".08"/><path d="${d}" fill="url(#p-hatch)" opacity=".6"/><path d="${d}" fill="none" stroke="${C.water}" stroke-width="1.1" stroke-opacity=".7" stroke-dasharray="6 5" stroke-linejoin="round"/></g>`);
+    const isScrub = a.method === 'scrub' || a.indicative === true;
+    if (isScrub) scrubbedUsed = true;
+    out.affected.push(isScrub
+      ? `<g class="affected scrubbed" data-id="${esc(a.id)}"><path d="${d}" fill="#1b73c8" fill-opacity=".13"/><path d="${d}" fill="url(#p-hatch)" opacity=".45"/><path d="${d}" fill="none" stroke="#1b73c8" stroke-width="1.3" stroke-opacity=".65" stroke-dasharray="5 4" stroke-linejoin="round"/></g>`
+      : `<g class="affected" data-id="${esc(a.id)}"><path d="${d}" fill="${C.water}" fill-opacity=".08"/><path d="${d}" fill="url(#p-hatch)" opacity=".6"/><path d="${d}" fill="none" stroke="${C.water}" stroke-width="1.1" stroke-opacity=".7" stroke-dasharray="6 5" stroke-linejoin="round"/></g>`);
     hits.push({ kind: 'affected', id: a.id, poly: a.polygon.map(S) });
   }
 
@@ -2068,7 +2218,7 @@ function renderPlan(doc, geo, opt) {
     const w = geo.wallById.get(x.wallId);
     const t0 = clamp(Math.min(x.t0 ?? 0, x.t1 ?? 1), 0, 1), t1 = clamp(Math.max(x.t0 ?? 0, x.t1 ?? 1), 0, 1);
     const p0 = S(lerp(w.a, w.b, t0)), p1 = S(lerp(w.a, w.b, t1));
-    const L = (t1 - t0) * w.L, hM = removalHeightM(x, w);
+    const L = (t1 - t0) * w.L, hM = removalBandM(x, w);
     const tot = removalTotals.get(x.item) || { lm: 0, m2: 0 };
     tot.lm += L; tot.m2 += L * hM; removalTotals.set(x.item, tot);
     const rw = opt.works ? 7 : opt.pinsOnly ? 5 : 9;     // report plans: lighter, the X tag says what it is (the quote: the works are the subject)
@@ -2095,6 +2245,15 @@ function renderPlan(doc, geo, opt) {
     for (const s of sources) { const o = flowOrigin(s); const dd = pointInPolygon(o, a.polygon) ? 0 : distToEdges(o, a.polygon); if (dd < bestD) { bestD = dd; src = s; } }
     if (!src || bestD > 3) continue;
     for (const path of flowPaths(flowOrigin(src), a.polygon, geo)) { out.flow.push(arrowSVG(path.map(S))); flowUsed = true; }
+  }
+  if (!flowUsed && modelFloorUsed && sources.length) {
+    for (const flm of mm.floors) {
+      const poly = flm.polygons[0]; if (!poly) continue;
+      let src = null, bestD = Infinity;
+      for (const s of sources) { const o = flowOrigin(s); const dd = pointInPolygon(o, poly) ? 0 : distToEdges(o, poly); if (dd < bestD) { bestD = dd; src = s; } }
+      if (!src || bestD > 3) continue;
+      for (const path of flowPaths(flowOrigin(src), poly, geo)) { out.flow.push(arrowSVG(path.map(S))); flowUsed = true; }
+    }
   }
   for (const s of sources) {
     const [x, y] = S(s.pos);
@@ -2276,7 +2435,8 @@ function renderPlan(doc, geo, opt) {
   const rows = [];
   if (mk) {
     if (sources.length) rows.push({ sym: 'source', text: sources.length > 1 ? 'Water sources' : 'Water source' });
-    if (affected.length) rows.push({ sym: 'affected', text: 'Affected area · ' + fmtArea(affected.reduce((s, a) => s + polygonArea(a.polygon), 0)) });
+    if (affected.length) rows.push({ sym: 'affected', text: (scrubbedUsed ? 'Affected area (indicative) · ' : 'Affected area · ') + fmtArea(affected.reduce((s, a) => s + polygonArea(a.polygon), 0)) });
+    if (modelFloorUsed) { const mArea = mm.totals && mm.totals.floorM2 && isNum(mm.totals.floorM2.total) ? mm.totals.floorM2.total : mm.floors.reduce((s, f) => s + polygonArea(f.polygons[0]), 0); rows.push({ sym: 'wash', text: 'Indicative moisture spread (model) · ' + fmtArea(mArea) }); }
     if (flowUsed) rows.push({ sym: 'flow', text: 'Direction of spread' });
     for (const [item, t] of removalTotals) rows.push({ sym: 'removal', text: `Remove ${(ITEMS[item] || ITEMS.other).label.toLowerCase()} · ${t.lm.toFixed(2)} lm` + (t.m2 > 0 ? ` · ${t.m2.toFixed(2)} m²` : '') });
     for (const t of fl.types) rows.push({ sym: 'floor:' + t, text: FLOOR_TYPES[t] + ' floor' });
@@ -2631,12 +2791,24 @@ function elevationBlock(e, doc, geo) {
   rems.forEach(({ t0, t1, hM }) => {
     const xa = Math.min(X(t0 * L), X(t1 * L)), xb = Math.max(X(t0 * L), X(t1 * L)), yt = Y(Math.max(hM, 0.03));
     if (hM > 0) {
-      const right = xb + 46 < x0 + LU + PADR - 10;
-      const dx = right ? xb + (xb > x0 + LU - 1 ? 16 : 10) : xa - (xa < x0 + 1 ? 16 : 10);
+      const right = xb + 48 < x0 + LU + PADR - 6;
+      const dx = right ? Math.max(xb + 12, xb > x0 + LU - 6 ? x0 + LU + 16 : xb + 12) : Math.min(xa - 12, xa < x0 + 6 ? x0 - 16 : xa - 12);
       s += `<line x1="${f1(dx)}" y1="${f1(yt)}" x2="${f1(dx)}" y2="${f1(yF)}" stroke="${C.removalDark}" stroke-width=".9"/><line x1="${f1(dx - 4)}" y1="${f1(yt)}" x2="${f1(dx + 4)}" y2="${f1(yt)}" stroke="${C.removalDark}" stroke-width="1.2"/>`;
       s += svgText(dx + (right ? 5 : -5), (yt + yF) / 2 + 4, Math.round(hM * 1000) + ' mm', { fs: 10.5, anchor: right ? 'start' : 'end', fill: C.removalDark, halo: true });
     }
   });
+  // moistureModel indicative wall tide-line wash (behind manual moisture-line marks)
+  const mmFace = modelFaceMatch(moistureModelOf(doc), w.id, e.side, e.room ? e.room.id : null);
+  let hasModelTide = false;
+  if (mmFace && mmFace.tideLine.length) {
+    for (const run of mmFace.tideLine) {
+      const pts = run.map(q => [X(clamp(q[0], 0, L)), Y(clamp(q[1], 0, H))]);
+      if (pts.length < 2) continue;
+      s += `<path class="elev-model-tide" d="${pathD([[pts[0][0], yF], ...pts, [pts[pts.length - 1][0], yF]])}" fill="#1b73c8" fill-opacity=".11"/>`;
+      s += `<path class="elev-model-tide-edge" d="${pathD(pts, false)}" fill="none" stroke="#1b73c8" stroke-width="1.3" stroke-opacity=".65" stroke-dasharray="4 3" stroke-linejoin="round"/>`;
+      hasModelTide = true;
+    }
+  }
   // horizontal dimensions under the floor: each removal, then the whole wall
   const dimH = (xa, xb, y, label, col, cls) => {
     const mid = (xa + xb) / 2, gw = textW(label, 11) / 2 + 5;
@@ -2748,7 +2920,7 @@ function elevationBlock(e, doc, geo) {
   const body = `<g class="elevation" data-letter="${e.letter}" data-wall="${esc(w.id)}" data-x0="${f1(x0)}" data-floor="${f1(yF)}" data-scale="${U}" data-flip="${e.flip ? 1 : 0}" data-len="${L.toFixed(4)}">${s}${ssvg}${rsvg}${lsvg}</g>`;
   // geometry for drawing on the wall face (block-local sheet units)
   const face = { x0, x1: x0 + LU, top: y0, floor: yF, L, H, flip: e.flip };
-  return { e, w: BW, h: BH, body, hits, face };
+  return { e, w: BW, h: BH, body, hits, face, hasModelTide };
 }
 const ELEV_DEFS = `<defs><pattern id="e-hatch" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="${C.removal}" stroke-width="1.1" stroke-opacity=".5"/></pattern></defs>`;
 function elevationLegend(blocks, doc, x, y, width) {
@@ -2760,6 +2932,7 @@ function elevationLegend(blocks, doc, x, y, width) {
   if (used.has('ref')) items.push(['ref', 'Reference (dry)']);
   if (blocks.some(b => b.e.removals.length)) items.push(['cut', 'Removal zone']);
   if (blocks.some(b => b.e.marks.length)) items.push(['mline', 'Moisture line']);
+  if (blocks.some(b => b.hasModelTide)) items.push(['wash', 'Indicative moisture rise (model)']);
   if (blocks.some(b => b.e.sources.length)) items.push(['source', 'Water source']);
   let s = '', cx = x, cy = y;
   for (const [sym, t] of items) {
@@ -2923,6 +3096,7 @@ function netModel(doc, geo, room, memo, elevByWall) {
       if (polysOverlap(qd, ring) || placed.some(q => polysOverlap(q, qd))) continue;
       best = { off, sl, cost };
     }
+    if (!best) best = { off: 0, sl: 0 };
     e.off = best.off; e.slide = best.sl; placed.push(quad(e, e.off, e.slide, 0.01));
   }
   // the moisture line runs on round a corner when both walls of the corner are marked near it
@@ -2968,6 +3142,9 @@ function renderRoomNet(doc, geo, room, opt = {}) {
   if (variant !== 'photos' && (nm.faces.some(e => e.photos.length) || nm.floorPhotos.length)) used.add('photo');
   for (const x of nm.equipment) used.add('equip:' + equipType(x));
   if (nm.faces.some(e => e.off > 0)) used.add('leader');
+  const mm = !works ? moistureModelOf(doc) : null;
+  const mmFloors = mm ? mm.floors.filter(fl => fl.outer.length >= 3 && polysOverlap(fl.outer, room.poly)) : [];
+  if (mmFloors.length || (mm && mm.faces.some(mf => nm.faces.some(e => e.wallId && mf.wallId === e.wallId)))) used.add('mmodel');
   const rows = [];
   for (const [k2, t] of [['wet', `Wet (${thr.wet}%+)`], ['elevated', `Elevated (${thr.damp}–${thr.wet}%)`], ['dry', `Dry (below ${thr.damp}%)`], ['ref', 'Reference (dry)']]) if (used.has(k2)) rows.push({ sym: k2, text: t });
   if (used.has('mline')) rows.push({ sym: 'mline', text: 'Moisture line, tinted below; continues round a corner' });
@@ -2975,6 +3152,7 @@ function renderRoomNet(doc, geo, room, opt = {}) {
   if (used.has('cut')) rows.push({ sym: 'cut', text: works ? 'Proposed removal / strip-back' : 'Removal zone' });
   if (used.has('source')) rows.push({ sym: 'source', text: 'Water source' });
   if (used.has('affected')) rows.push({ sym: 'affected', text: 'Affected floor area' });
+  if (used.has('mmodel')) rows.push({ sym: 'affected', text: 'Indicative moisture spread (model)' });
   if (used.has('photo')) rows.push({ sym: 'photo', text: 'Photo taken here' });
   for (const t of Object.keys(EQUIP)) if (used.has('equip:' + t)) rows.push({ sym: 'equip:' + t, text: EQUIP[t].label });
   if (used.has('trend')) rows.push({ sym: 'trendDown', text: 'Change since the previous visit' });
@@ -3007,6 +3185,12 @@ function renderRoomNet(doc, geo, room, opt = {}) {
   const ringPx = nm.ring.map(X);
   sFloor += `<path class="net-floor" d="${pathD(ringPx)}" fill="${works ? '#f6f7f9' : room.tint}"/>`;
   sFloor += `<clipPath id="nc-${esc(uid)}"><path d="${pathD(ringPx)}"/></clipPath>`;
+  if (mmFloors.length) {
+    for (const fl of mmFloors) {
+      const ds = [pathD(fl.outer.map(X)), ...(fl.holes || []).map(h => pathD(h.map(X)))].join(' ');
+      sFloor += `<g clip-path="url(#nc-${esc(uid)})" class="net-moisture-model"><path d="${ds}" fill="${C.water}" fill-opacity=".11" fill-rule="evenodd"/><path d="${pathD(fl.outer.map(X))}" fill="none" stroke="${C.water}" stroke-width="1" stroke-dasharray="5 3" stroke-opacity=".55"/></g>`;
+    }
+  }
   for (const a of nm.affected) {
     const d = pathD(a.polygon.map(X));
     sFloor += `<g clip-path="url(#nc-${esc(uid)})" class="net-affected"><path d="${d}" fill="${C.water}" fill-opacity="${works ? '.05' : '.09'}"/><path d="${d}" fill="url(#n-whatch)"${works ? ' opacity=".5"' : ''}/><path d="${d}" fill="none" stroke="${C.water}" stroke-width="1.2" stroke-dasharray="6 4" stroke-opacity=".7"/></g>`;
@@ -3018,6 +3202,21 @@ function renderRoomNet(doc, geo, room, opt = {}) {
     info.faces.push({ wallId: e.wallId, walls: e.cws.map(c => c.w.id), letter: e.letter, a: e.a, b: e.b, d: e.d, o: e.o, L: e.L, H: e.H, off: e.off, px: q });
     let f = `<g class="net-face" data-wall="${esc(e.wallId || '')}" data-letter="${esc(e.letter)}" data-off="${e.off.toFixed(2)}" data-len="${e.L.toFixed(3)}" data-height="${e.H.toFixed(3)}">`;
     f += `<path d="${pathD(q)}" fill="#f7f8fa" stroke="${C.wall}" stroke-width="1"${e.off > 0 ? ' stroke-dasharray="5 2.5"' : ''}/>`;
+    if (mm && e.wallId) {
+      const wl = geo.wallById.get(e.wallId);
+      const mf = wl ? modelFaceMatch(mm, e.wallId, e.side || 0, room.id) : null;
+      if (mf && mf.tideLine && mf.tideLine.length) {
+        const rev = wl && dot(e.d, wl.d) < 0;
+        for (const run of mf.tideLine) {
+          const ptsT = run.map(tp => [clamp(rev ? e.L - tp[0] : tp[0], 0, e.L), clamp(tp[1], 0, e.H)]).sort((a, b) => a[0] - b[0]);
+          if (ptsT.length >= 2 && ptsT.some(tp => tp[1] > 0.01)) {
+            const poly = [FX(e, ptsT[0][0], 0), ...ptsT.map(tp => FX(e, tp[0], tp[1])), FX(e, ptsT[ptsT.length - 1][0], 0)];
+            const linePts = ptsT.map(tp => FX(e, tp[0], tp[1]));
+            f += `<g class="net-model-tide"><path d="${pathD(poly)}" fill="${C.water}" fill-opacity=".12"/><path d="${pathD(linePts, false)}" fill="none" stroke="${C.water}" stroke-width="1.2" stroke-dasharray="5 3" stroke-opacity=".65"/></g>`;
+          }
+        }
+      }
+    }
     for (const h of NET_GUIDES) if (h < e.H - 0.05) { const g0 = FX(e, 0, h), g1 = FX(e, e.L, h); f += `<line x1="${f1(g0[0])}" y1="${f1(g0[1])}" x2="${f1(g1[0])}" y2="${f1(g1[1])}" stroke="${C.guide}" stroke-width=".8" stroke-dasharray="3 3"/>`; }
     for (const g of e.openings) {
       const oq = [FX(e, g.s0, g.sill), FX(e, g.s1, g.sill), FX(e, g.s1, Math.min(e.H, g.sill + g.h)), FX(e, g.s0, Math.min(e.H, g.sill + g.h))];
@@ -3438,6 +3637,19 @@ function renderCut(doc, geo, opt = {}) {
         const base = dot(sub(pn.c0, a), u), t = Math.min(Lw - R, Math.max(R, per > 1 ? R + k2 * (Lw - 2 * R) / (per - 1) : base));
         const off = dot(sub(pn.c0, a), v);
         pn.c = add(add(a, mul(u, t)), mul(v, off + r * minD)); });
+    }
+    // Resolve any residual collisions after multi-row short-wall reflow (only nudges colliding pairs).
+    for (let it = 0; it < 60; it++) {
+      let moved = false;
+      for (let i = 0; i < pinList.length; i++) for (let j = i + 1; j < pinList.length; j++) {
+        const a = pinList[i], b = pinList[j], d = sub(b.c, a.c), dd = len(d);
+        if (dd >= minD - 1e-6) continue;
+        moved = true;
+        const dir = dd > 1e-6 ? mul(d, 1 / dd) : [1, 0], push = (minD - dd) / 2 + 0.1;
+        a.c = sub(a.c, mul(dir, push));
+        b.c = add(b.c, mul(dir, push));
+      }
+      if (!moved) break;
     } }
   // pins spread past the edge of the drawing: draw it a little smaller
   if ((opt.shrink || 1) > 0.6 && pinList.some(pn => pn.c[0] < R + 1 || pn.c[0] > W - R - 1 || pn.c[1] < R + 1 || pn.c[1] > Hh - R - 1)) return renderCut(doc, geo, { ...opt, shrink: (opt.shrink || 1) * 0.9 });
@@ -3456,9 +3668,17 @@ function renderCut(doc, geo, opt = {}) {
     const lp = labelPoint(x.area, 0.3), cands = [lp, ...candidatesIn(x.area, lp, 0.2, 1.6)].filter(p => pointInPolygon(p, room.poly)).map(p => S(p, 0));
     tagJobs.push({ id: x.id, ref: tags.get(x.id), cands: cands.length ? cands : [S(lp, 0)] });
   }
+  const mmCut = !key && moist ? moistureModelOf(doc) : null;
   if (!key) {
     const clip = room ? ` clip-path="url(#cc-${esc(uid)})"` : '';
     if (room) floor += `<clipPath id="cc-${esc(uid)}"><path d="${pathD(room.poly.map(p => S(p, 0)))}"/></clipPath>`;
+    if (mmCut && mmCut.floors.length) {
+      for (const flm of mmCut.floors) {
+        if (room && flm.roomId && flm.roomId !== room.id && !flm.polygons.some(p => polysOverlap(p, room.poly))) continue;
+        const d = flm.polygons.map(p => pathD(p.map(q => S(q, 0)))).join('');
+        if (d) floor += `<g class="cut-moisture-model"${clip}><path d="${d}" fill="#1b73c8" fill-opacity="${works ? '.06' : '.14'}" fill-rule="evenodd"/><path d="${d}" fill="none" stroke="#1b73c8" stroke-width=".75" stroke-dasharray="3 2.5" stroke-opacity=".55"/></g>`;
+      }
+    }
     for (const a of m.affected) if (Array.isArray(a.polygon) && a.polygon.length >= 3 && a.polygon.every(isPt) && (!room || polysOverlap(a.polygon, room.poly))) {
       const d = pathD(a.polygon.map(p => S(p, 0)));
       floor += `<g class="cut-affected"${clip}><path d="${d}" fill="${C.water}" fill-opacity="${works ? '.05' : '.09'}"/><path d="${d}" fill="none" stroke="${C.water}" stroke-width=".7" stroke-dasharray="4 3" stroke-opacity=".45"/></g>`;     // a pale flat wash
@@ -3517,6 +3737,25 @@ function renderCut(doc, geo, opt = {}) {
     if (!key) {
       const olds = new Map();
       if (!moist) e.line = [];
+      if (mmCut && !film && moist && e.cws) {
+        for (const cw of e.cws) {
+          const mf = modelFaceMatch(mmCut, cw.w.id, dot(cw.w.n, mul(e.o, -1)) >= 0 ? 1 : -1, room ? room.id : null);
+          if (!mf || !mf.tideLine.length) continue;
+          const Lcw = cw.w.L || 1;
+          for (const run of mf.tideLine) {
+            const pts = run.map(q => {
+              const t = clamp(q[0] / Lcw, 0, 1), sFace = clamp(cw.sa + (cw.sb - cw.sa) * t, 0, e.L);
+              return SX(FP(e, sFace, clamp(q[1], 0, e.H)));
+            });
+            if (pts.length >= 2) {
+              const s0 = clamp(cw.sa + (cw.sb - cw.sa) * clamp(run[0][0] / Lcw, 0, 1), 0, e.L);
+              const s1 = clamp(cw.sa + (cw.sb - cw.sa) * clamp(run[run.length - 1][0] / Lcw, 0, 1), 0, e.L);
+              s += `<path class="cut-model-tide" d="${pathD([SX(FP(e, s0, 0)), ...pts, SX(FP(e, s1, 0))])}" fill="#1b73c8" fill-opacity="${works ? '.05' : '.13'}"/>`;
+              s += `<path class="cut-model-tide-edge" d="${pathD(pts, false)}" fill="none" stroke="#1b73c8" stroke-width="1" stroke-dasharray="3 2.5" stroke-opacity=".6"/>`;
+            }
+          }
+        }
+      }
       if (vv && !film && moist) for (const r of e.marks) { const kk = itemVisit(r.x); if (kk !== vv) { if (!olds.has(kk)) olds.set(kk, []); olds.get(kk).push(r); } }
       for (const list of olds.values()) if (list.length >= 2) s += `<path class="cut-line old" d="${pathD(list.sort((a, b) => a.s - b.s).map(r => SX(FP(e, r.s, r.h))), false)}" fill="none" stroke="${C.tape}" stroke-opacity=".45" stroke-width="1" stroke-dasharray="2.5 2.5"/>`;
       if (e.line.length >= 2) {
@@ -3648,7 +3887,9 @@ function cutLegendRows(doc, geo, room, works) {
   if (!works) for (const [k2, t] of [['wet', `Wet ${thr.wet}%+`], ['elevated', `Elevated ${thr.damp}–${thr.wet}%`], ['dry', `Dry <${thr.damp}%`], ['ref', 'Reference']]) if (used.has(k2)) rows.push({ sym: k2, text: t });
   if (room && m.readings.some(x => kindOf(x) === 'boundary' && geo.wallById.get(x.wallId) && readingRoom(geo, doc, x, memo) === room)) rows.push({ sym: 'wetwall', text: 'Wet below the moisture line' });
   if (m.sources.some(x => isPt(x.pos) && (!room || readingRoom(geo, doc, x, memo) === room))) rows.push({ sym: 'source', text: 'Water source' });
+  const mmLg = moistureModelOf(doc);
   if (m.affected.some(a => Array.isArray(a.polygon) && a.polygon.length >= 3 && a.polygon.every(isPt) && (!room || polysOverlap(a.polygon, room.poly)))) rows.push({ sym: 'wash', text: 'Affected floor' });
+  else if (mmLg && mmLg.floors.some(f => !room || f.roomId === room.id || f.polygons.some(p => polysOverlap(p, room.poly)))) rows.push({ sym: 'wash', text: 'Indicative moisture spread (model)' });
   if (m.removals.some(x => (geo.wallById.get(x.wallId) && (!room || readingRoom(geo, doc, x, memo) === room)) || (isFloorRemoval(x) && (!room || floorRemovalQty(doc, geo, x).room === room))))
     rows.push(works ? { sym: 'cut', text: 'Proposed removal / lift' } : { sym: 'cutline', text: room ? 'Removal (tag: its reference)' : 'Removal (outline)' });
   // equipment shows on the house overview and the works drawings only
@@ -3713,13 +3954,19 @@ function scheduleCSV(doc, geo) {
   row(['Removals']); row(['Room', 'Wall tag', 'Item', 'Length m', 'Height mm', 'Area m²']);
   const totals = new Map(); let gl = 0, ga = 0;
   for (const x of doc.markup.removals) {
-    const w = geo.wallById.get(x.wallId); if (!w) continue;
-    const Lr = removalLen(x, w), hM = removalHeightM(x, w), item = ITEMS[x.item] ? x.item : 'other';
-    const room = readingRoom(geo, doc, x, memo);
-    row([room ? roomName(room) : '', tag.get(w.id) || '', ITEMS[item].label, Lr.toFixed(2), hM > 0 ? Math.round(hM * 1000) : '', (Lr * hM).toFixed(2)]);
-    const t = totals.get(item) || { lm: 0, m2: 0 }; t.lm += Lr; t.m2 += Lr * hM; totals.set(item, t); gl += Lr; ga += Lr * hM;
+    const w = geo.wallById.get(x.wallId);
+    if (w) {
+      const Lr = removalLen(x, w), hM = removalBandM(x, w), item = ITEMS[x.item] ? x.item : 'other';
+      const room = readingRoom(geo, doc, x, memo);
+      row([room ? roomName(room) : '', tag.get(w.id) || '', ITEMS[item].label, Lr.toFixed(2), hM > 0 ? Math.round(hM * 1000) : '', (Lr * hM).toFixed(2)]);
+      const t = totals.get(item) || { lm: 0, m2: 0 }; t.lm += Lr; t.m2 += Lr * hM; totals.set(item, t); gl += Lr; ga += Lr * hM;
+    } else if (isFloorRemoval(x)) {
+      const q = floorRemovalQty(doc, geo, x), label = `${FLOOR_TYPES[q.type]}${x.underlay ? ' + underlay' : ''} (floor)`;
+      row([q.room ? roomName(q.room) : '', 'floor', label, '', '', q.m2.toFixed(2)]);
+      const t = totals.get('flooring') || { lm: 0, m2: 0 }; t.m2 += q.m2; totals.set('flooring', t); ga += q.m2;
+    }
   }
-  for (const [item, t] of totals) row(['Total', '', ITEMS[item].label, t.lm.toFixed(2), '', t.m2.toFixed(2)]);
+  for (const [item, t] of totals) row(['Total', '', (ITEMS[item] || ITEMS.other).label, t.lm.toFixed(2), '', t.m2.toFixed(2)]);
   row(['Total', '', 'All items', gl.toFixed(2), '', ga.toFixed(2)]);
   // later visits, equipment and scope: only for jobs that have them
   if (multiVisit(doc)) {
@@ -3748,10 +3995,10 @@ function buildScopeSheet(doc, geo) {
   const plan = renderPlan(doc, geo, { markup: true, layers: ALL_LAYERS });
   const memo = new Map(), elevs = plan.elevs;
   const blocks = elevs.map(e => elevationBlock(e, doc, geo));
-  const thr = doc.markup.thresholds, m = doc.markup;
+  const thr = doc.markup.thresholds, m = doc.markup, br = brandOf(doc);
   const elevByWall = new Map(elevs.map(e => [e.w.id, e]));
   const date = new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
-  const head = `<div class="ps-head"><div class="ps-brand">SecureWorks WA</div><div class="ps-doc">Moisture &amp; scope sheet</div></div>
+  const head = `<div class="ps-head"><div class="ps-brand">${esc(br.name)}</div><div class="ps-doc">Moisture &amp; scope sheet</div></div>
 <div class="ps-meta"><div><b>Address</b>${esc(doc.address || '—')}</div><div><b>Job ref</b>${esc(doc.jobRef || '—')}</div><div><b>Date</b>${esc(date)}</div><div><b>Meter</b>${esc(m.meter || '—')}</div></div>`;
   let h = `<div class="ps">${head}<h2>Marked-up floor plan</h2><div class="ps-fig plan">${svgDoc(plan.body, plan.W, plan.H)}</div>`;
   if (blocks.length) {
@@ -3782,8 +4029,8 @@ function buildScopeSheet(doc, geo) {
     h += `<h2${brk()}>Moisture readings</h2><table class="ps-readings"><thead><tr><th>No.</th><th>Location</th><th>Material</th><th class="num">Height</th><th class="num">Value</th><th>Status</th><th>Note</th><th>Photo</th></tr></thead><tbody>`;
     for (const r of readings) {
       const st = statusOf(r, thr), loc = locationOf(r);
-      h += `<tr><td><b>${r.n}${r.reference ? 'R' : ''}</b></td><td>${loc}</td><td>${esc(r.material || '—')}</td><td class="num">${isNum(r.height) ? Math.round(r.height * 1000) + ' mm' : '—'}</td><td class="num"><b>${fmtVal(Number(r.value))}</b></td>` +
-        `<td><span class="ps-dot ${st}"></span>${STATUS_LABEL[st]}</td><td>${esc(r.note || '')}</td><td>${r.photo ? `<img class="ps-thumb" src="${r.photo}" alt="">` : ''}</td></tr>`;
+      h += `<tr><td><b>${r.n}${r.reference ? 'R' : ''}</b></td><td>${loc}</td><td>${esc(r.material || '—')}</td><td class="num">${isNum(r.height) ? Math.round(r.height * 1000) + ' mm' : '—'}</td><td class="num"><b>${fmtVal(isNum(r.value) ? Number(r.value) : null)}</b></td>` +
+        `<td><span class="ps-dot ${st}"></span>${STATUS_LABEL[st]}</td><td>${esc(r.note || '')}</td><td>${isImageURL(r.photo) ? `<img class="ps-thumb" src="${esc(r.photo)}" alt="">` : ''}</td></tr>`;
     }
     h += `</tbody></table><p class="ps-note">Readings are as displayed by the meter and are comparative; reference readings are taken from unaffected areas of the same material.${m.meter ? ' Meter: ' + esc(m.meter) + '.' : ''} Status bands (${thr.damp}% / ${thr.wet}%) are this job's display thresholds, not an industry standard.</p>`;
   }
@@ -3798,18 +4045,23 @@ function buildScopeSheet(doc, geo) {
     }
     h += `</tbody></table><p class="ps-note">Times are local (${esc(utcOffset(timeOf(notes.find(n => timeOf(n.t) != null)?.t) ?? Date.now()))}). Spoken notes are transcribed on the device and may have been corrected by hand.</p>`;
   }
-  const rems = m.removals.filter(x => geo.wallById.has(x.wallId));
-  if (rems.length) {
+  const rems = m.removals.filter(x => geo.wallById.has(x.wallId)), floorRems = m.removals.filter(isFloorRemoval);
+  if (rems.length || floorRems.length) {
     h += `<h2${brk()}>Removal schedule</h2><table><thead><tr><th>Ref</th><th>Wall / room</th><th>Item</th><th class="num">Length</th><th class="num">Height</th><th class="num">Area</th><th>Note</th></tr></thead><tbody>`;
     const totals = new Map(); let gm2 = 0;
     rems.forEach((x, i) => {
-      const w = geo.wallById.get(x.wallId), e = elevByWall.get(w.id), Lr = removalLen(x, w), hM = removalHeightM(x, w);
+      const w = geo.wallById.get(x.wallId), e = elevByWall.get(w.id), Lr = removalLen(x, w), hM = removalBandM(x, w);
       const item = ITEMS[x.item] ? x.item : 'other', a = Lr * hM;
       const t = totals.get(item) || { lm: 0, m2: 0 }; t.lm += Lr; t.m2 += a; totals.set(item, t); gm2 += a;
       h += `<tr><td>X${i + 1}</td><td>${e ? 'Elev. ' + e.letter + ' · ' + esc(e.roomName) : esc(w.id)} wall</td><td>${ITEMS[item].label}</td><td class="num">${fmtM(Lr)}</td><td class="num">${hM > 0 ? Math.round(hM * 1000) + ' mm' : '—'}</td><td class="num">${a > 0 ? a.toFixed(2) + ' m²' : '—'}</td><td>${esc(x.note || '')}</td></tr>`;
     });
+    floorRems.forEach((x, i) => {
+      const q = floorRemovalQty(doc, geo, x);
+      const t = totals.get('flooring') || { lm: 0, m2: 0 }; t.m2 += q.m2; totals.set('flooring', t); gm2 += q.m2;
+      h += `<tr><td>F${i + 1}</td><td>${esc(q.room ? roomName(q.room) : 'Floor')} · floor</td><td>${esc(FLOOR_TYPES[q.type])}${x.underlay ? ' + underlay' : ''}</td><td class="num">—</td><td class="num">—</td><td class="num">${q.m2.toFixed(2)} m²</td><td>${esc(x.note || '')}</td></tr>`;
+    });
     h += `</tbody><tfoot>`;
-    for (const [item, t] of totals) h += `<tr><td></td><td>Total</td><td>${ITEMS[item].label}</td><td class="num">${t.lm.toFixed(2)} lm</td><td></td><td class="num">${t.m2 > 0 ? t.m2.toFixed(2) + ' m²' : '—'}</td><td></td></tr>`;
+    for (const [item, t] of totals) h += `<tr><td></td><td>Total</td><td>${(ITEMS[item] || ITEMS.other).label}</td><td class="num">${t.lm > 0 ? t.lm.toFixed(2) + ' lm' : '—'}</td><td></td><td class="num">${t.m2 > 0 ? t.m2.toFixed(2) + ' m²' : '—'}</td><td></td></tr>`;
     h += `<tr><td></td><td colspan="4">All removals</td><td class="num">${gm2.toFixed(2)} m²</td><td></td></tr></tfoot></table>`;
   }
   const photoNotes = m.readings.filter(r => kindOf(r) === 'photo').sort((a, b) => a.n - b.n)
@@ -3819,7 +4071,7 @@ function buildScopeSheet(doc, geo) {
     for (const r of photoNotes) {
       const isMark = kindOf(r) === 'boundary', ht = isNum(r.height) ? ' · ' + Math.round(r.height * 1000) + ' mm' : '';
       const cap = isMark ? `<b>Moisture line point</b>${ht}` : `<b>P${r.n}</b> · ${esc(r.note || 'Photo')}`;
-      h += `<figure>${r.photo ? `<img src="${r.photo}" alt="">` : '<div class="ps-nophoto">No image attached</div>'}<figcaption>${cap}<br>${locationOf(r)}${isMark ? '' : ht}</figcaption></figure>`;
+      h += `<figure>${isImageURL(r.photo) ? `<img src="${esc(r.photo)}" alt="">` : '<div class="ps-nophoto">No image attached</div>'}<figcaption>${cap}<br>${locationOf(r)}${isMark ? '' : ht}</figcaption></figure>`;
     }
     h += `</div>`;
   }
@@ -3830,7 +4082,7 @@ function buildScopeSheet(doc, geo) {
 /* =========================================================================
    10. Editor state, rendering into the page
    ========================================================================= */
-const ALL_LAYERS = { dims: true, furniture: true, readings: true, removals: true, affected: true, sources: true, wetzones: true, equipment: true };
+const ALL_LAYERS = { dims: true, furniture: true, readings: true, removals: true, affected: true, moisture: true, sources: true, wetzones: true, equipment: true };
 const $ = id => document.getElementById(id);
 const HOST = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.host;
 const st = {
@@ -3842,9 +4094,10 @@ const st = {
   layers: { ...ALL_LAYERS },
   cam: { plan: null, elev: null },
   plan: null, elev: null,
-  undo: [], saveTimer: 0, saveWarned: false,
+  undo: [], redo: [], saveTimer: 0, saveWarned: false,
   area: { pts: [], wholeRoom: false },
-  areaMode: 'wet',              // Area tool: wet area, floor finish, threshold, or flooring to lift
+  scrub: null,                  // active freehand moisture scrub stroke { pts, radius }
+  areaMode: 'wet',              // Area tool: wet area, scrub brush, floor finish, threshold, or flooring to lift
   rem: { wallId: null, firstS: null, drag: null },
   elevMode: 'elev', netRoom: null, cutView: 0,   // Walls view: elevations, or 3D (the house or one room's cutaway)
   draftItem: null, selected: null
@@ -3901,7 +4154,7 @@ function currentSheet() { return st.view === 'plan' ? st.plan : st.elev; }
 function fitView(focus) {
   const sh = currentSheet(); if (!sh) return;
   // the visit chip over the stage gets the margin above the sheet, so it never covers the drawing's title
-  const r = stage.getBoundingClientRect(), side = 12, pad = chipOverStage() ? 60 : 12, bottomPad = 60;
+  const r = stage.getBoundingClientRect(), side = 12, pad = chipOverStage() ? 60 : 12, bottomPad = st.view === 'elev' ? 76 : 60;
   const box = focus || { x: 0, y: 0, w: sh.W, h: sh.fitH || sh.H };
   const s = Math.min((r.width - 2 * side) / box.w, (r.height - pad - bottomPad) / box.h);
   const free = Math.max(0, (r.height - pad - bottomPad - box.h * s) / 2);
@@ -3974,6 +4227,11 @@ function renderOverlay() {
   }
   if (st.view === 'plan' && st.plan) {
     const S = st.plan.S;
+    if (st.tool === 'area' && st.scrub && st.scrub.pts.length) {
+      const P = st.scrub.pts.map(S), rPx = st.scrub.radius * U;
+      if (P.length === 1) s += `<circle cx="${f1(P[0][0])}" cy="${f1(P[0][1])}" r="${f1(rPx)}" fill="#1b73c8" fill-opacity=".24" stroke="#1b73c8" stroke-width="${1.5 * k}" stroke-dasharray="${5 * k} ${4 * k}"/>`;
+      else s += `<path d="${pathD(P, false)}" fill="none" stroke="#1b73c8" stroke-opacity=".28" stroke-width="${f1(rPx * 2)}" stroke-linecap="round" stroke-linejoin="round"/><path d="${pathD(P, false)}" fill="none" stroke="#1b73c8" stroke-width="${2 * k}" stroke-dasharray="${5 * k} ${4 * k}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
     if (st.tool === 'area' && st.area.pts.length) {
       const P = st.area.pts.map(S);
       if (P.length >= 3) s += `<path d="${pathD(P)}" fill="${C.water}" fill-opacity=".12" stroke="none"/>`;
@@ -4086,10 +4344,10 @@ function updateChrome() {
   }
   if (v === 'elev' && st.elev) bar.append(el('span', { class: 'nav-spacer' }));
   if (st.view === 'plan' && st.tool === 'area') {
-    // one tool for everything drawn on the floor: the wet area, floor finishes, thresholds, flooring to lift
+    // one tool for everything drawn on the floor: the wet area, scrub brush, floor finishes, thresholds, flooring to lift
     if (!st.area.pts.length) {
       bar.className = 'nav';
-      for (const [k2, label] of [['wet', 'Wet area'], ['finish', 'Floor'], ['threshold', 'Threshold'], ['lift', 'Lift floor']]) btn(label, () => { st.areaMode = k2; st.area = { pts: [], wholeRoom: false }; renderOverlay(); updateChrome(); }, st.areaMode === k2 ? 'on' : '').setAttribute('aria-pressed', st.areaMode === k2 ? 'true' : 'false');
+      for (const [k2, label] of [['wet', 'Wet area'], ['scrub', 'Scrub'], ['finish', 'Floor'], ['threshold', 'Threshold'], ['lift', 'Lift floor']]) btn(label, () => { st.areaMode = k2; st.area = { pts: [], wholeRoom: false }; st.scrub = null; renderOverlay(); updateChrome(); }, st.areaMode === k2 ? 'on' : '').setAttribute('aria-pressed', st.areaMode === k2 ? 'true' : 'false');
       if (st.areaMode === 'wet') btn('Whole room', () => { st.area.wholeRoom = !st.area.wholeRoom; st.area.pts = []; renderOverlay(); updateChrome(); }, st.area.wholeRoom ? 'on' : '');
     }
     if (st.area.pts.length) btn('Undo point', () => { st.area.pts.pop(); renderOverlay(); updateChrome(); });
@@ -4103,7 +4361,7 @@ function updateChrome() {
 }
 function setTool(t) {
   if (viewingPast() && t !== 'select') return;
-  st.tool = t; st.area = { pts: [], wholeRoom: false }; st.rem = { wallId: null, firstS: null, drag: null }; st.pickWall = false;
+  st.tool = t; st.area = { pts: [], wholeRoom: false }; st.scrub = null; st.rem = { wallId: null, firstS: null, drag: null }; st.pickWall = false;
   renderOverlay(); updateChrome();
 }
 function setView(v) {
@@ -4153,6 +4411,7 @@ function restore(snap) {
 function commit(mutate) {
   st.undo.push(snapshot());
   if (st.undo.length > 80) st.undo.shift();
+  st.redo = [];
   mutate(st.doc);
   st.doc.updatedAt = nowISO();
   render();
@@ -4160,6 +4419,14 @@ function commit(mutate) {
 }
 function undo() {
   const s = st.undo.pop(); if (!s) return;
+  st.redo.push(snapshot());
+  if (st.redo.length > 80) st.redo.shift();
+  restore(s); st.doc.updatedAt = nowISO(); closeSheet(false); render(); scheduleSave();
+}
+function redo() {
+  const s = st.redo.pop(); if (!s) return;
+  st.undo.push(snapshot());
+  if (st.undo.length > 80) st.undo.shift();
   restore(s); st.doc.updatedAt = nowISO(); closeSheet(false); render(); scheduleSave();
 }
 function scheduleSave() { clearTimeout(st.saveTimer); st.saveTimer = setTimeout(flushSave, 800); }
@@ -4175,10 +4442,10 @@ function post(msg) { try { HOST.postMessage(msg); } catch (e) { toast('Could not
 function loadDoc(raw) {
   const doc = normaliseDoc(clone(raw));
   st.doc = doc; st.geo = buildGeometry(doc);
-  st.undo = []; st.selected = null; st.draftItem = null; st.cam = { plan: null, elev: null };
+  st.undo = []; st.redo = []; st.selected = null; st.draftItem = null; st.cam = { plan: null, elev: null };
   st.extraWalls = new Set(); st.focusWall = null; st.pickWall = false; st.linePreview = null; st.viewVisit = null; st.netRoom = null;
   if (st.view === 'report') st.view = st.backView || 'plan';
-  st.area = { pts: [], wholeRoom: false }; st.rem = { wallId: null, firstS: null, drag: null };
+  st.area = { pts: [], wholeRoom: false }; st.scrub = null; st.rem = { wallId: null, firstS: null, drag: null };
   closeSheet(false);
   $('empty').hidden = true;
   render();
@@ -4198,6 +4465,7 @@ stage.addEventListener('pointerdown', e => {
   if (pointers.size === 2) {
     if (gesture && gesture.type === 'move' && gesture.started) { restore(st.undo.pop()); render(); }
     if (gesture && gesture.type === 'rem') { st.rem.drag = null; renderOverlay(); }
+    if (gesture && gesture.type === 'scrub') { st.scrub = null; renderOverlay(); }
     if (gesture && (gesture.type === 'lineAdd' || (gesture.type === 'lineMove' && gesture.started))) { restore(st.undo.pop()); st.linePreview = null; render(); }
     const [a, b] = [...pointers.values()], c = st.cam[st.view];
     gesture = { type: 'pinch', d0: dist(a, b), m0: lerp(a, b, 0.5), cam0: { ...c } };
@@ -4212,6 +4480,11 @@ stage.addEventListener('pointerdown', e => {
   if (st.tool === 'select' || st.tool === 'equip') {
     const h = hitTest(pt, st.tool === 'equip' ? ['equip'] : ['reading', 'equip', 'source']);
     if (h) gesture = { type: 'move', start: sp, hit: h, P0: P, started: false };
+  } else if (st.tool === 'area' && st.areaMode === 'scrub') {
+    const r = clamp(pxToSheet(28) / U, 0.35, 0.65);
+    st.scrub = { pts: [P.map(v => Math.round(v * 1000) / 1000)], radius: r };
+    gesture = { type: 'scrub', start: sp, radius: r };
+    renderOverlay();
   } else if (st.tool === 'removal' && st.rem.wallId) {
     const w = st.geo.wallById.get(st.rem.wallId), c = closestOnSegment(P, w.a, w.b);
     if (c.dist <= Math.max(0.2, pxToSheet(26) / U)) gesture = { type: 'rem', start: sp, w, s0: snapS(w, c.t * w.L), moved: false };
@@ -4227,6 +4500,11 @@ stage.addEventListener('pointermove', e => {
     const ns = clamp(g.cam0.s * dist(a, b) / Math.max(g.d0, 1), g.cam0.fit * 0.5, g.cam0.fit * 14), k = ns / g.cam0.s;
     c.s = ns; c.tx = m[0] - (g.m0[0] - g.cam0.tx) * k; c.ty = m[1] - (g.m0[1] - g.cam0.ty) * k;
     applyCam(); renderOverlay(); return;
+  }
+  if (gesture.type === 'scrub' && st.scrub) {
+    const P = st.plan.inv(clientToSheet(e.clientX, e.clientY)), last = st.scrub.pts[st.scrub.pts.length - 1];
+    if (!last || dist(P, last) >= 0.08) { st.scrub.pts.push(P.map(v => Math.round(v * 1000) / 1000)); renderOverlay(); }
+    return;
   }
   if (gesture.type === 'lineAdd' || gesture.type === 'lineMove') {
     if (gesture.type === 'lineMove' && !gesture.started) { if (dist(sp, gesture.start) <= 6) return; st.undo.push(snapshot()); gesture.started = true; }
@@ -4245,6 +4523,17 @@ stage.addEventListener('pointermove', e => {
     renderOverlay();
   }
 });
+function finishScrub() {
+  const sc = st.scrub; st.scrub = null;
+  if (!sc || !sc.pts.length) { renderOverlay(); return; }
+  const poly = scrubStrokeToPolygon(sc.pts, sc.radius);
+  if (!poly || poly.length < 3 || polygonArea(poly) < 0.05) { renderOverlay(); return; }
+  const rm = roomAt(st.geo, centroid(poly)) || roomAt(st.geo, sc.pts[0]);
+  const label = rm ? `${roomName(rm)} (scrubbed)` : 'Affected area (scrubbed)';
+  const item = stampVisit({ id: newId('a'), label, polygon: poly, indicative: true, method: 'scrub', source: 'manual' });
+  commit(d => d.markup.affected.push(item));
+  toast(`Scrubbed moisture area · ${fmtArea(polygonArea(poly))}`);
+}
 function endPointer(e) {
   if (!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
@@ -4254,10 +4543,12 @@ function endPointer(e) {
   const g = gesture; gesture = null;
   lastStageUp = { x: e.clientX, y: e.clientY, t: performance.now() };
   if (e.type === 'pointercancel') {
+    if (g.type === 'scrub') { st.scrub = null; renderOverlay(); return; }
     if ((g.type === 'move' && g.started) || g.type === 'lineAdd' || (g.type === 'lineMove' && g.started)) { restore(st.undo.pop()); st.linePreview = null; render(); }
     return;
   }
   const pt = clientToSheet(e.clientX, e.clientY);
+  if (g.type === 'scrub') return finishScrub();
   if (g.type === 'lineAdd' || g.type === 'lineMove') {
     if (g.type === 'lineAdd' || g.started) dragLine(g, pt);      // the lift position wins, even if the last move was coalesced
     return endLine(g);
@@ -4406,6 +4697,7 @@ function snapS(w, s) {
 
 function onTap(pt) {
   if (st.view === 'elev') {
+    if (viewingPast()) { toast('Viewing an earlier visit (read only). Tap the banner to go back.'); return; }
     if (st.elevMode === 'room' && st.etool === 'mline') { st.elevMode = 'elev'; st.cam.elev = null; render(); return; }
     if (st.etool === 'mline') return;
     const h = hitTest(pt, ['reading', 'source']);
@@ -4689,7 +4981,12 @@ document.addEventListener('click', e => {
 $('backdrop').addEventListener('click', () => { if (performance.now() - sheetOpenedAt > 450) closeSheet(!sheetCancelOnBackdrop); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeSheet(true);
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && $('sheet').hidden) { e.preventDefault(); undo(); }
+  if ((e.metaKey || e.ctrlKey) && $('sheet').hidden) {
+    const k = e.key.toLowerCase();
+    if (k === 'z' && e.shiftKey) { e.preventDefault(); redo(); }
+    else if (k === 'z') { e.preventDefault(); undo(); }
+    else if (k === 'y') { e.preventDefault(); redo(); }
+  }
 });
 function textInput(value, placeholder, attrs = {}) { return el('input', { type: 'text', value: value || '', placeholder, autocomplete: 'off', ...attrs }); }
 const parseNum = s => { const v = parseFloat(String(s).replace(',', '.')); return Number.isFinite(v) ? v : null; };
@@ -4937,7 +5234,7 @@ function openJobSheet() {
 }
 function openLayersSheet() {
   const seg = chips([{ label: 'Plan only', value: 'plan' }, { label: 'Plan + markup', value: 'markup' }], st.markup ? 'markup' : 'plan', v => { st.markup = v === 'markup'; if (!st.markup) setTool('select'); render(); });
-  const names = { dims: 'Dimensions', furniture: 'Furniture', affected: 'Affected area', sources: 'Water source', removals: 'Removals', readings: 'Readings', wetzones: 'Wet wall zones', equipment: 'Equipment' };
+  const names = { dims: 'Dimensions', furniture: 'Furniture', affected: 'Affected area', moisture: 'Moisture spread', sources: 'Water source', removals: 'Removals', readings: 'Readings', wetzones: 'Wet wall zones', equipment: 'Equipment' };
   const toggles = Object.keys(names).map(k => {
     const box = el('input', { type: 'checkbox', 'data-layer': k }); box.checked = st.layers[k];
     box.addEventListener('change', () => { st.layers[k] = box.checked; render(); });
@@ -5238,8 +5535,17 @@ function scopeOf(doc) {
 function autoScope(doc, geo) {
   const m = doc.markup, out = [], vs = visitsOf(doc), last = vs[vs.length - 1].id;
   const byType = new Map();
-  for (const x of equipOf(m)) { const t = equipType(x), e = byType.get(t) || { n: 0, days: 0, refs: [] }; e.n++; e.refs.push(x.id); e.days = Math.max(e.days, daysOnSite(doc, x, last) || 0); byType.set(t, e); }
-  for (const [t, e] of byType) out.push({ auto: 'equipment:' + t, desc: EQUIP[t].hire, qty: e.n, unit: 'ea', days: Math.max(1, e.days), refs: e.refs });
+  for (const x of equipOf(m)) {
+    const t = equipType(x), d = Math.max(1, daysOnSite(doc, x, last) || 0);
+    const e = byType.get(t) || { n: 0, unitDays: 0, maxDays: 0, perUnit: [], refs: [] };
+    e.n++; e.unitDays += d; e.maxDays = Math.max(e.maxDays, d); e.perUnit.push({ id: x.id, label: x.label || EQUIP[t].code, days: d }); e.refs.push(x.id);
+    byType.set(t, e);
+  }
+  for (const [t, e] of byType) {
+    const avgDays = round2(e.unitDays / e.n);
+    const staggered = new Set(e.perUnit.map(u => u.days)).size > 1;
+    out.push({ auto: 'equipment:' + t, desc: EQUIP[t].hire, qty: e.n, unit: 'ea', days: Math.max(1, avgDays), unitDays: e.unitDays, perUnit: e.perUnit, staggered, refs: e.refs });
+  }
   const totals = new Map();
   for (const x of m.removals) {
     const w = geo.wallById.get(x.wallId); if (!w) continue;
@@ -5275,7 +5581,10 @@ function scopeLines(doc, geo) {
   }
   for (const s of sc.items.filter(x => !x.auto)) lines.push({ id: s.id, auto: null, stored: s, desc: String(s.desc || ''), qty: isNum(s.qty) ? s.qty : 1, unit: s.unit || 'item', days: isNum(s.days) ? s.days : null,
     rate: isNum(s.rate) ? s.rate : null, include: s.include !== false, note: s.note || '', edited: [], refs: Array.isArray(s.refs) ? s.refs : [] });
-  for (const l of lines) l.amount = l.include && l.rate != null ? round2(l.qty * (l.days ?? 1) * l.rate) : null;
+  for (const l of lines) {
+    const exactUnitDays = l.def && l.def.unitDays != null && !l.edited.includes('qty') && !l.edited.includes('days');
+    l.amount = l.include && l.rate != null ? round2((exactUnitDays ? l.def.unitDays : l.qty * (l.days ?? 1)) * l.rate) : null;
+  }
   return lines;
 }
 function scopeTotals(lines, gst) {
@@ -5347,7 +5656,7 @@ function openScopeSheet() {
           if (!l.stored && l.rate == null && l.include === (l.def.include !== false) && !ov.desc && !ov.qty && !ov.days && !l.note) continue;
           items.push({ ...(l.stored || {}), id: l.stored && l.stored.id ? l.stored.id : newId('sc'), auto: l.auto, desc: l.desc, qty: l.qty, unit: l.unit, ...(l.days != null ? { days: l.days } : {}), rate: l.rate, include: l.include, note: l.note, refs: l.refs,
             override: Object.fromEntries(Object.entries(ov).filter(([, v]) => v)) });
-        } else items.push({ ...(l.stored || {}), id: l.id, auto: null, desc: l.desc.trim(), qty: l.qty, unit: l.unit, rate: l.rate, include: l.include, note: l.note });
+        } else items.push({ ...(l.stored || {}), id: l.id, auto: null, desc: l.desc.trim(), qty: l.qty, unit: l.unit, ...(l.days != null ? { days: l.days } : {}), rate: l.rate, include: l.include, note: l.note });
       }
       const g = parseNum(gstIn.value), vd = parseNum(valid.value);
       const next = { ...(d.markup.scope && typeof d.markup.scope === 'object' ? d.markup.scope : {}), items, gst: g != null ? round2(g / 100 * 1000) / 1000 : sc.gst, validDays: vd != null ? Math.round(vd) : sc.validDays, terms: terms.value.trim() };
@@ -5702,19 +6011,56 @@ function summaryMarkdown(doc, geo, opts = {}) {
     }
   } else L.push('No moisture line marked.', '');
 
-  const rems = m.removals.filter(x => geo.wallById.has(x.wallId));
+  const rems = m.removals.filter(x => geo.wallById.has(x.wallId)), floorRems = m.removals.filter(isFloorRemoval);
   L.push('## Removal schedule', '');
-  if (rems.length) {
+  if (rems.length || floorRems.length) {
     const totals = new Map(); let gl = 0, ga = 0;
-    L.push(table(['Ref', 'Room', 'Wall', 'Item', 'Length (m)', 'Height (mm)', 'Area (m²)', 'Note'], rems.map((x, i) => {
-      const w = geo.wallById.get(x.wallId), Lr = removalLen(x, w), hM = removalHeightM(x, w), item = ITEMS[x.item] ? x.item : 'other';
+    const remRows = rems.map((x, i) => {
+      const w = geo.wallById.get(x.wallId), Lr = removalLen(x, w), hM = removalBandM(x, w), item = ITEMS[x.item] ? x.item : 'other';
       const t = totals.get(item) || { lm: 0, m2: 0 }; t.lm += Lr; t.m2 += Lr * hM; totals.set(item, t); gl += Lr; ga += Lr * hM;
       const room = readingRoom(geo, doc, x, memo);
       return ['X' + (i + 1), room ? roomName(room) : null, wallRef(w), ITEMS[item].label, Lr.toFixed(2), hM > 0 ? Math.round(hM * 1000) : '—', (Lr * hM).toFixed(2), x.note];
-    })), '');
+    });
+    floorRems.forEach((x, i) => {
+      const q = floorRemovalQty(doc, geo, x);
+      const t = totals.get('flooring') || { lm: 0, m2: 0 }; t.m2 += q.m2; totals.set('flooring', t); ga += q.m2;
+      remRows.push(['F' + (i + 1), q.room ? roomName(q.room) : null, 'floor', `${FLOOR_TYPES[q.type]}${x.underlay ? ' + underlay' : ''}`, '—', '—', q.m2.toFixed(2), x.note]);
+    });
+    L.push(table(['Ref', 'Room', 'Wall', 'Item', 'Length (m)', 'Height (mm)', 'Area (m²)', 'Note'], remRows), '');
     L.push('Totals:', '');
-    L.push(table(['Item', 'Lineal metres', 'Area (m²)'], [...[...totals].map(([item, t]) => [ITEMS[item].label, t.lm.toFixed(2), t.m2.toFixed(2)]), ['All items', gl.toFixed(2), ga.toFixed(2)]]), '');
+    L.push(table(['Item', 'Lineal metres', 'Area (m²)'], [...[...totals].map(([item, t]) => [(ITEMS[item] || ITEMS.other).label, t.lm.toFixed(2), t.m2.toFixed(2)]), ['All items', gl.toFixed(2), ga.toFixed(2)]]), '');
   } else L.push('No removals marked.', '');
+
+  const mmMd = moistureModelOf(doc);
+  if (mmMd && (mmMd.hasSpread || mmMd.hints.length || mmMd.suggestions.length)) {
+    L.push('## Moisture spread (model & scoper scrub)', '');
+    L.push('Indicative spread derived from water source(s), scoper Wet/Dry/Barrier scrubs, and readings. Measured = backed by readings; Scoper = painted/adjusted on site; Estimated = model interpolation (confirm with meter readings).', '');
+    if (mmMd.totals) {
+      const t = mmMd.totals;
+      const spRow = (name, unit, s) => s ? [name, unit, (s.measured ?? 0).toFixed(2), (s.scoper ?? 0).toFixed(2), (s.estimated ?? 0).toFixed(2), (s.total ?? 0).toFixed(2)] : null;
+      const rows = [spRow('Floor spread', 'm²', t.floorM2), spRow('Wall lining', 'm²', t.wallLiningM2), spRow('Skirting', 'lm', t.skirtingLm)].filter(Boolean);
+      if (rows.length) L.push(table(['Surface', 'Unit', 'Measured', 'Scoper', 'Estimated', 'Total'], rows), '');
+      if (Array.isArray(t.floorByCovering) && t.floorByCovering.length) {
+        L.push(table(['Floor covering', 'Measured (m²)', 'Scoper (m²)', 'Estimated (m²)', 'Total (m²)'], t.floorByCovering.map(c => [c.covering, (c.m2?.measured ?? 0).toFixed(2), (c.m2?.scoper ?? 0).toFixed(2), (c.m2?.estimated ?? 0).toFixed(2), (c.m2?.total ?? 0).toFixed(2)])), '');
+      }
+    }
+    if (mmMd.hints.length) {
+      L.push('Verification / second-source hints:', '');
+      for (const h of mmMd.hints) L.push(`- ${h.message || 'Check moisture reading anomaly'} (${h.surface || 'surface'})`);
+      L.push('');
+    }
+    if (mmMd.suggestions.length) {
+      L.push('Model scope suggestions (indicative, require scoper confirmation):', '');
+      for (const sg of mmMd.suggestions) L.push(`- ${sg.kind}${sg.m2 ? ` · ${sg.m2} m²` : ''}${sg.lm ? ` · ${sg.lm} lm` : ''}${sg.cutHeightMm ? ` · cut ${sg.cutHeightMm} mm` : ''}${sg.note ? ` — ${sg.note}` : ''}`);
+      L.push('');
+    }
+  }
+
+  const pmsMd = photoMarkupsOf(m);
+  if (pmsMd.length) {
+    L.push('## Marked-up site photos', '');
+    L.push(table(['Title', 'Room', 'Caption', 'Annotations'], pmsMd.map(pm => [pm.title || 'Site photo', pm.room || '—', pm.caption || '—', (pm.shapes || []).length])), '');
+  }
 
   L.push('## Photos', '');
   const photoRows = [];
@@ -5748,7 +6094,7 @@ function summaryMarkdown(doc, geo, opts = {}) {
       const from = id => {
         const x = m.removals.find(y => y.id === id);
         if (x && isFloorRemoval(x)) { const q = floorRemovalQty(doc, geo, x); return `${rr.get(id)} (${id}): lift ${FLOOR_TYPES[q.type].toLowerCase()}${x.underlay ? ' and underlay' : ''}, ${q.room ? roomName(q.room) : 'no room'}, ${q.m2.toFixed(2)} m²`; }
-        if (x && geo.wallById.has(x.wallId)) { const w = geo.wallById.get(x.wallId), r = readingRoom(geo, doc, x, memoQ), e = eByWall.get(w.id), Lr = removalLen(x, w), hM = removalHeightM(x, w); return `${rr.get(id)} (${id}): ${(ITEMS[x.item] || ITEMS.other).label.toLowerCase()}, ${r ? roomName(r) : 'no room'}${e ? ' wall ' + e.letter : ''}, ${Lr.toFixed(2)} m${hM > 0 ? ' × ' + hM.toFixed(2) + ' m' : ''}, ${x.status === 'done' ? 'done' : 'proposed'}`; }
+        if (x && geo.wallById.has(x.wallId)) { const w = geo.wallById.get(x.wallId), r = readingRoom(geo, doc, x, memoQ), e = eByWall.get(w.id), Lr = removalLen(x, w), hM = removalBandM(x, w); return `${rr.get(id)} (${id}): ${(ITEMS[x.item] || ITEMS.other).label.toLowerCase()}, ${r ? roomName(r) : 'no room'}${e ? ' wall ' + e.letter : ''}, ${Lr.toFixed(2)} m${hM > 0 ? ' × ' + hM.toFixed(2) + ' m' : ''}, ${x.status === 'done' ? 'done' : 'proposed'}`; }
         const q = equipOf(m).find(y => y.id === id);
         if (q) { const r = roomAt(geo, q.pos), pv = visitById(doc, q.placed || 'v1'), rv = q.removed ? visitById(doc, q.removed) : null; return `${q.label || EQUIP[equipType(q)].code} (${id}): ${EQUIP[equipType(q)].label.toLowerCase()}, ${r ? roomName(r) : 'no room'}, placed visit ${pv.n}${rv ? ', removed visit ' + rv.n : ''}`; }
         const a = m.affected.find(y => y.id === id);
@@ -5783,13 +6129,136 @@ function summaryMarkdown(doc, geo, opts = {}) {
 }
 
 /* =========================================================================
+   15b. Claude / MCP V2 structured business export (reports, quotes, scopes, invoices)
+   ========================================================================= */
+function mcpExport(doc, geo) {
+  const m = doc.markup, thr = m.thresholds, memo = new Map(), vs = visitsOf(doc), lastVid = recVisit(doc);
+  const elevs = elevationList(geo, doc, memo), elevByWall = new Map(elevs.map(e => [e.w.id, e]));
+  const rr = removalRefs(doc, geo), mm = moistureModelOf(doc), dm = multiVisit(doc) ? dryingModel(doc, lastVid, geo) : null;
+  const roomById = new Map(geo.rooms.map(r => [r.id, r]));
+  const roomOfItem = x => { const r = readingRoom(geo, doc, x, memo); return r ? { id: r.id, name: roomName(r) } : null; };
+  const sources = m.sources.filter(s => isPt(s.pos)).map((s, i) => ({
+    id: s.id, n: i + 1, label: s.label || 'Water source', type: s.type || 'unknown', status: s.status || 'suspected',
+    room: roomOfItem(s), wallId: s.wallId || null, wallLetter: s.wallId && elevByWall.has(s.wallId) ? elevByWall.get(s.wallId).letter : null,
+    heightMm: isNum(s.height) ? Math.round(s.height * 1000) : null, takenAt: s.takenAt || null, photoFile: s.photoFile || null, source: s.source || null
+  }));
+  const affectedAreas = m.affected.filter(a => Array.isArray(a.polygon) && a.polygon.length >= 3 && a.polygon.every(isPt)).map((a, i) => ({
+    id: a.id, n: i + 1, label: a.label || 'Affected area', method: a.method || 'polygon', indicative: !!a.indicative || a.method === 'scrub',
+    areaM2: round2(polygonArea(a.polygon)),
+    rooms: affectedRooms(a, geo).map(([r, v]) => ({ roomId: r.id, roomName: roomName(r), areaM2: round2(v) }))
+  }));
+  const readings = m.readings.filter(r => kindOf(r) === 'reading').sort((a, b) => (a.n ?? 0) - (b.n ?? 0)).map(r => {
+    const w = geo.wallById.get(r.wallId), h = histOf(doc, r);
+    const pt = dm ? dm.points.find(p => p.r.id === r.id) : null;
+    return {
+      id: r.id, n: r.n, ref: String(r.n) + (r.reference ? 'R' : ''), room: roomOfItem(r),
+      wallId: r.wallId || null, wallLetter: w && elevByWall.has(w.id) ? elevByWall.get(w.id).letter : null,
+      material: r.material || 'wall', heightMm: heightOf(r, w) != null ? Math.round(r.height * 1000) : null,
+      value: isNum(r.value) ? r.value : null, status: statusOf(r, thr), reference: !!r.reference,
+      trend: pt ? pt.trend : null, atGoal: pt ? pt.atGoal : null,
+      history: h.map(e => ({ visit: e.visit || 'v1', value: isNum(e.value) ? e.value : null, takenAt: e.takenAt || null, note: e.note || '', photoFile: e.photoFile || null })),
+      note: r.note || '', photoFile: r.photoFile || null
+    };
+  });
+  const wallRemovals = m.removals.filter(x => geo.wallById.has(x.wallId)).map(x => {
+    const w = geo.wallById.get(x.wallId), Lr = round2(removalLen(x, w)), hM = round2(removalBandM(x, w));
+    return {
+      id: x.id, ref: rr.get(x.id) || null, room: roomOfItem(x), wallId: w.id, wallLetter: elevByWall.has(w.id) ? elevByWall.get(w.id).letter : null,
+      item: ITEMS[x.item] ? x.item : 'other', label: (ITEMS[x.item] || ITEMS.other).label,
+      lengthM: Lr, fromMm: Math.round(removalBaseM(x, w) * 1000), heightMm: Math.round(removalHeightM(x, w) * 1000),
+      bandMm: Math.round(hM * 1000), areaM2: round2(Lr * hM), status: x.status || 'proposed', doneVisit: x.doneVisit || null, note: x.note || ''
+    };
+  });
+  const floorRemovals = m.removals.filter(isFloorRemoval).map(x => {
+    const q = floorRemovalQty(doc, geo, x);
+    return {
+      id: x.id, ref: rr.get(x.id) || null, room: q.room ? { id: q.room.id, name: roomName(q.room) } : null,
+      floorType: q.type, label: FLOOR_TYPES[q.type] + (x.underlay ? ' + underlay' : ''), underlay: !!x.underlay,
+      areaM2: round2(q.m2), skirtingLm: round2(q.skirtingLm), thresholdLm: round2(q.thresholdLm),
+      status: x.status || 'proposed', doneVisit: x.doneVisit || null, note: x.note || ''
+    };
+  });
+  const equipment = equipOf(m).map(x => {
+    const rm = roomAt(geo, x.pos), t = equipType(x);
+    return {
+      id: x.id, code: EQUIP[t].code, type: t, typeLabel: EQUIP[t].label, label: x.label || EQUIP[t].code,
+      room: rm ? { id: rm.id, name: roomName(rm) } : null, status: isPlanned(x) ? 'planned' : (x.removed ? 'removed' : 'on_site'),
+      placedVisit: x.placed || 'v1', removedVisit: x.removed || null, daysOnSite: daysOnSite(doc, x, lastVid), note: x.note || ''
+    };
+  });
+  const sc = scopeOf(doc), sl = scopeLines(doc, geo), tot = scopeTotals(sl.filter(l => l.include), sc.gst), pv = pricesVisible;
+  const commercial = {
+    pricesVisible: pv, currency: 'AUD', gstRate: sc.gst, validDays: sc.validDays, terms: sc.terms,
+    lines: sl.map((l, i) => ({
+      no: i + 1, id: l.id, autoKey: l.auto || null, desc: l.desc, qty: l.qty, unit: l.unit, days: l.days,
+      unitDays: l.def && l.def.unitDays != null ? l.def.unitDays : null,
+      perUnit: l.def && l.def.perUnit ? l.def.perUnit : null,
+      include: l.include, refs: l.refs || [], note: l.note || '',
+      rateExGst: pv ? l.rate : null, amountExGst: pv ? l.amount : null
+    })),
+    totals: pv && tot.priced ? { subtotalExGst: tot.sub, gst: tot.gst, totalIncGst: tot.total } : null
+  };
+  const existingFindings = reportOf(doc).findings;
+  const findingsDraft = existingFindings || {
+    cause: { title: sources[0] ? sources[0].label : '', text: '', status: sources[0] && sources[0].status === 'confirmed' ? 'confirmed' : 'unconfirmed' },
+    found: readings.filter(r => !r.reference && (r.status === 'wet' || r.status === 'elevated')).map(r => ({
+      area: [r.room ? r.room.name : null, r.wallLetter ? 'Wall ' + r.wallLetter : r.material].filter(Boolean).join(', '),
+      text: `${STATUS_LABEL[r.status]} ${r.material} reading${r.heightMm != null ? ' at ' + r.heightMm + ' mm' : ''}${r.note ? ' — ' + r.note : ''}`,
+      readings: r.value != null ? `${r.ref} (${fmtVal(r.value)})` : r.ref
+    })),
+    affected: [
+      ...affectedAreas.map(a => ({ area: a.rooms.map(x => x.roomName).join(', ') || a.label, material: 'Floor / affected zone', extent: `${a.areaM2} m²${a.indicative ? ' (indicative)' : ''}` })),
+      ...(mm && mm.totals && mm.totals.floorByCovering ? mm.totals.floorByCovering.map(c => ({ area: 'Modelled spread', material: c.covering, extent: `${(c.m2?.total ?? 0).toFixed(2)} m² (measured ${(c.m2?.measured ?? 0).toFixed(2)} / scoper ${(c.m2?.scoper ?? 0).toFixed(2)} / est ${(c.m2?.estimated ?? 0).toFixed(2)})` })) : [])
+    ],
+    recommend: [
+      ...wallRemovals.map(r => ({ step: `Remove ${r.label.toLowerCase()}`, text: `${r.room ? r.room.name + ', ' : ''}${r.wallLetter ? 'Wall ' + r.wallLetter + ' — ' : ''}${r.lengthM} lm${r.areaM2 > 0 ? ' (' + r.areaM2 + ' m²)' : ''}`, by: 'Restoration' })),
+      ...floorRemovals.map(r => ({ step: `Lift ${r.label.toLowerCase()}`, text: `${r.room ? r.room.name + ' — ' : ''}${r.areaM2} m²`, by: 'Restoration' }))
+    ],
+    excluded: [], open: mm ? mm.hints.map(h => h.message).filter(Boolean) : [], programme: [], dryingDays: null, quoteRef: doc.jobRef || ''
+  };
+  return {
+    schemaVersion: 'securescan.mcp.v2',
+    exportedAt: nowISO(),
+    job: {
+      id: doc.id || null, address: doc.address || '', jobRef: doc.jobRef || '',
+      createdAt: doc.createdAt || null, updatedAt: doc.updatedAt || null, submittedAt: doc.submittedAt || null,
+      planSource: doc.planSource || 'lidar', meter: m.meter || null, thresholds: thr,
+      roomCount: geo.rooms.length, totalFloorAreaM2: round2(geo.rooms.reduce((s, r) => s + r.area, 0))
+    },
+    visits: vs.map(v => ({ id: v.id, n: v.n, type: v.type, label: v.label || VISIT_TYPES[v.type], date: v.date || null, by: v.by || '' })),
+    rooms: geo.rooms.map(r => ({ id: r.id, name: roomName(r), areaM2: round2(r.area), floors: floorsOf(m).filter(f => polysOverlap(f.polygon, r.poly)).map(f => ({ type: floorType(f.type), areaM2: round2(polygonArea(f.polygon)) })) })),
+    waterSources: sources,
+    moistureExtent: {
+      affectedAreas,
+      totalMarkedAreaM2: round2(affectedAreas.reduce((s, a) => s + a.areaM2, 0)),
+      moistureModel: mm ? {
+        hasSpread: mm.hasSpread, totals: mm.totals, tweaksCount: mm.tweaks.length,
+        secondSourceLikely: !!(mm.solved && mm.solved.secondSourceLikely),
+        floorsByRoom: mm.floors.map(f => ({ roomId: f.roomId, roomName: roomById.has(f.roomId) ? roomName(roomById.get(f.roomId)) : f.roomId, wetM2: f.wetM2, byCovering: f.byCovering, confidence: f.confidence })),
+        wallsByFace: mm.faces.map(f => ({ wallId: f.wallId, wallLetter: elevByWall.has(f.wallId) ? elevByWall.get(f.wallId).letter : null, roomId: f.roomId || null, side: f.side, lining: f.lining, wetM2: f.wetM2, skirtingLm: f.skirtingLm, maxHeightM: f.maxHeight, confidence: f.confidence })),
+        hints: mm.hints, suggestions: mm.suggestions
+      } : null,
+      disclaimer: 'Scrubbed and modelled moisture zones are indicative guides for scoping and drying; confirm boundaries on site with meter readings.'
+    },
+    readings,
+    dryingProgress: dm ? { visit: dm.visit, daysSinceFirst: dm.days, goal: dm.goal, counts: dm.counts, completionStatement: dm.visit.type === 'final' ? completionStatement(dm) : null } : null,
+    equipment,
+    removals: { wall: wallRemovals, floor: floorRemovals, totalWallLm: round2(wallRemovals.reduce((s, r) => s + r.lengthM, 0)), totalAreaM2: round2(wallRemovals.reduce((s, r) => s + r.areaM2, 0) + floorRemovals.reduce((s, r) => s + r.areaM2, 0)) },
+    notes: sortedNotes(m).map(n => ({ id: n.id || null, t: n.t || null, source: n.source || 'voice', text: n.text || '', audio: n.audio || null, visit: itemVisit(n) })),
+    photoMarkups: photoMarkupsOf(m).map(pm => ({ title: pm.title || '', room: pm.room || '', caption: pm.caption || '', hero: !!pm.hero, shapeCount: (pm.shapes || []).length })),
+    commercial,
+    reportFindingsDraft: findingsDraft
+  };
+}
+
+/* =========================================================================
    16. Assessment report: fixed A4 page boxes (595 x 842 px), laid out in the DOM so
        nothing overflows, with internal links (pins -> evidence cards -> back to the plan)
    ========================================================================= */
 const RP_W = 595, RP_H = 842, RP_CW = 511, RP_BODY_H = 726;
 const NET_RW = 640;
 const BRAND_KEY = 'securescan.brand';
-const ACCENTS = ['#1f4e79', '#2b3a55', '#1d5c4d', '#6d2e46', '#4a4458', '#7a5c1e'];
+const ACCENTS = ['#F15A29', '#1f4e79', '#2b3a55', '#1d5c4d', '#6d2e46', '#4a4458', '#7a5c1e'];
 /* SecureWorks Group brand (secureworks-ux shared/brand.js): the logo, orange #F15A29, dark #293C46, mid #4C6A7C. */
 const SW_LOGO = 'data:image/png;base64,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';
 const BRAND_DEFAULT = { name: 'SecureWorks Group', tagline: '', accent: '#F15A29', logo: SW_LOGO, contact: '' };
@@ -5859,7 +6328,7 @@ function imageSize(url) {
   }
   return null;
 }
-const isImageURL = u => typeof u === 'string' && /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(u);
+/* isImageURL is defined in the shared helper block above. */
 const safeId = id => String(id).replace(/[^\w-]/g, '_');
 /* Rooms an affected area covers, with the approximate m² inside each (5 cm grid). */
 function affectedRooms(a, geo) {
@@ -5977,6 +6446,14 @@ function roomPlanSVG(model, room, W, H, views, active, tags, grow = [0, 0, 0, 0]
   const cid = 'rpc-' + safeId(room.id) + '-' + active;
   let s = `<rect width="${f1(w)}" height="${f1(h)}" fill="#fff"/><clipPath id="${cid}"><path d="${pathD(room.poly.map(P))}"/></clipPath>`;
   for (const r of geo.rooms) s += `<path class="${r === room ? 'rp-room-floor' : 'rp-ghost'}" d="${pathD(r.poly.map(P))}" fill="${r === room ? room.tint : '#f5f6f8'}"/>`;
+  const mmRoom = moistureModelOf(doc);
+  if (mmRoom && mmRoom.floors.length) {
+    for (const fl of mmRoom.floors) {
+      if (fl.outer.length < 3 || !polysOverlap(fl.outer, room.poly)) continue;
+      const ds = [pathD(fl.outer.map(P)), ...(fl.holes || []).map(h => pathD(h.map(P)))].join(' ');
+      s += `<g class="rp-moisture-model" clip-path="url(#${cid})"><path d="${ds}" fill="${C.water}" fill-opacity=".11" fill-rule="evenodd"/><path d="${pathD(fl.outer.map(P))}" fill="none" stroke="${C.water}" stroke-width=".6" stroke-dasharray="3 2.5" stroke-opacity=".5"/></g>`;
+    }
+  }
   for (const a of m.affected) if (Array.isArray(a.polygon) && a.polygon.length >= 3 && a.polygon.every(isPt) && polysOverlap(a.polygon, room.poly)) {
     const d = pathD(a.polygon.map(P));
     s += `<g class="rp-affected" clip-path="url(#${cid})"><path d="${d}" fill="${C.water}" fill-opacity=".07"/><path d="${d}" fill="none" stroke="${C.water}" stroke-width=".7" stroke-dasharray="4 3" stroke-opacity=".45"/></g>`;     // a pale flat wash
@@ -6240,7 +6717,7 @@ function photoMarkupSVG(pm, maxW, maxH, uid) {
     const pts = l.points.filter(isP).map(P), cut = l.kind !== 'tide', col = cut ? C.removal : C.water;
     lines += `<path d="${d(pts)}" fill="none" stroke="#fff" stroke-width="${f1(4.2 * k)}" stroke-linecap="round" stroke-linejoin="round"/><path d="${d(pts)}" fill="none" stroke="${col}" stroke-width="${f1(2 * k)}" stroke-linecap="round" stroke-linejoin="round"${cut ? ` stroke-dasharray="${f1(7 * k)} ${f1(5 * k)}"` : ''}/>`;
     if (l.label) { let L = 0; const seg = pts.slice(1).map((q, i) => { const s2 = Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]); L += s2; return s2; });
-      let t = (l.labelT == null ? 0.5 : l.labelT) * L, c = pts[0];
+      let t = clamp(l.labelT == null ? 0.5 : l.labelT, 0, 1) * L, c = pts[0];
       for (let i = 0; i < seg.length; i++) { if (t <= seg[i] || i === seg.length - 1) { const u = seg[i] ? Math.min(1, t / seg[i]) : 0; c = [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * u, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * u]; break; } t -= seg[i]; }
       const cp = chip(c, l.label, cut ? C.removalDark : C.waterDark, 8.6 * k); top += cp.svg; boxes.push([c[0] - cp.w / 2, c[1] - cp.h / 2, cp.w, cp.h]); }
   }
@@ -6269,6 +6746,7 @@ function photoMarkupSVG(pm, maxW, maxH, uid) {
         if (sc < bs) { bs = sc; best = b; }
       }
     }
+    best = [clamp(best[0], 6, Math.max(6, w - cw - 6)), clamp(best[1], 6, Math.max(6, h - ch - 6)), cw, ch];
     boxes.push(best);
     const cx = best[0] + cw / 2, cy = best[1] + ch / 2, ex = Math.max(best[0], Math.min(best[0] + cw, A[0])), ey = Math.max(best[1], Math.min(best[1] + ch, A[1]));
     top += `<path d="M${f1(A[0])} ${f1(A[1])}L${f1(ex)} ${f1(ey)}" stroke="#fff" stroke-width="${f1(3.4 * k)}" stroke-linecap="round"/><path d="M${f1(A[0])} ${f1(A[1])}L${f1(ex)} ${f1(ey)}" stroke="${col}" stroke-width="${f1(1.5 * k)}" stroke-linecap="round"/>` +
@@ -6306,9 +6784,13 @@ async function flattenPhotoMarkups(root, scale) {
     const img = new Image();
     await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('marked-up photo could not be flattened')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src); });
     const cv = document.createElement('canvas'); cv.width = Math.round(W * scale); cv.height = Math.round(H * scale);
-    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
+    const jpegUrl = cv.toDataURL('image/jpeg', 0.88);
+    cv.width = cv.height = 0;
     const flat = svg.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'image');
-    flat.setAttribute('href', cv.toDataURL('image/jpeg', 0.88)); flat.setAttribute('width', W); flat.setAttribute('height', H); flat.setAttribute('preserveAspectRatio', 'none');
+    flat.setAttribute('href', jpegUrl); flat.setAttribute('width', W); flat.setAttribute('height', H); flat.setAttribute('preserveAspectRatio', 'none');
     base.replaceChildren(flat);
     svg.querySelectorAll('mask').forEach(m => m.remove());
     svg.querySelectorAll('filter').forEach(f => { if (f.querySelector('feGaussianBlur')) f.remove(); });
@@ -6318,7 +6800,9 @@ async function flattenPhotoMarkups(root, scale) {
   return n;
 }
 async function reportHTMLFlat(kind) {
-  const d = new DOMParser().parseFromString(reportHTML(kind), 'text/html');
+  const html = reportHTML(kind);
+  if (!html.includes('<svg class="rp-pmsvg"')) return html;
+  const d = new DOMParser().parseFromString(html, 'text/html');
   await flattenPhotoMarkups(d);
   return '<!doctype html>\n' + d.documentElement.outerHTML;
 }
@@ -6398,7 +6882,8 @@ function buildReport(baseDoc, geo, host, vid, kind) {
       if (!over(body)) continue;
       el.remove();
       if (n > 1 || body.children.length > 1) { fresh(); body.append(el); n++; if (!over(body)) continue; el.remove(); }
-      // still too tall on an empty page: split a text block by words
+      // still too tall on an empty page: only split plain text blocks by words; keep structured blocks intact
+      if (el.querySelector('table, ul, ol, div, figure, svg')) { body.append(el); n++; continue; }
       const words = el.textContent.split(/(\s+)/);
       let rest = words;
       while (rest.length) {
@@ -6453,9 +6938,10 @@ function buildReport(baseDoc, geo, host, vid, kind) {
   const affTotal = affected.reduce((a, x) => a + polygonArea(x.polygon), 0);
   const affRooms = new Map();
   for (const a of affected) for (const [r, v] of affectedRooms(a, geo)) affRooms.set(r, (affRooms.get(r) || 0) + v);
+  const mm = moistureModelOf(doc);
   const rems = m.removals.filter(x => geo.wallById.has(x.wallId));
   const remTotals = new Map(); let remL = 0, remA = 0;
-  for (const x of rems) { const w = geo.wallById.get(x.wallId), Lr = removalLen(x, w), hM = removalHeightM(x, w), item = ITEMS[x.item] ? x.item : 'other'; const t = remTotals.get(item) || { lm: 0, m2: 0 }; t.lm += Lr; t.m2 += Lr * hM; remTotals.set(item, t); remL += Lr; remA += Lr * hM; }
+  for (const x of rems) { const w = geo.wallById.get(x.wallId), Lr = removalLen(x, w), hM = removalBandM(x, w), item = ITEMS[x.item] ? x.item : 'other'; const t = remTotals.get(item) || { lm: 0, m2: 0 }; t.lm += Lr; t.m2 += Lr * hM; remTotals.set(item, t); remL += Lr; remA += Lr * hM; }
   const sources = model.items.filter(it => it.type === 'source');
   const timed = timelineItems(doc).filter(i => i.t != null);
   const inspected = timed.length ? timed[0].t : timeOf(doc.createdAt);
@@ -6473,7 +6959,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
   qLines.forEach((l, i) => { for (const id of l.refs || []) if (!qRef.has(id)) qRef.set(id, i + 1); });
   const remInfo = x => {
     if (isFloorRemoval(x)) { const q = floorRemovalQty(doc, geo, x); return { ref: remRefs.get(x.id), room: q.room, wall: null, what: `Lift ${FLOOR_TYPES[q.type].toLowerCase()}${x.underlay ? ' and underlay' : ''}`, size: `${q.m2.toFixed(2)} m²` }; }
-    const w = geo.wallById.get(x.wallId), item = ITEMS[x.item] ? x.item : 'other', Lr = removalLen(x, w), hM = removalHeightM(x, w);
+    const w = geo.wallById.get(x.wallId), item = ITEMS[x.item] ? x.item : 'other', Lr = removalLen(x, w), hM = removalBandM(x, w);
     return { ref: remRefs.get(x.id), room: readingRoom(geo, doc, x, model.memo), wall: model.elevByWall.get(w.id) || null, what: item === 'flooring' ? 'Lift flooring' : 'Remove ' + ITEMS[item].label.toLowerCase(),
       size: hM > 0 ? `${Lr.toFixed(2)} × ${hM.toFixed(2)} m = ${(Lr * hM).toFixed(2)} m²` : `${Lr.toFixed(2)} lm` };
   };
@@ -6588,7 +7074,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
     flow('qterms', priced ? 'Terms and acceptance' : 'Notes', [
       ...(sc.terms.trim() ? [`<p class="rp-free">${esc(sc.terms.trim())}</p>`] : []),
       `<ul class="rp-method">${notes.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`,
-      ...(priced ? [`<div class="rp-signs" id="p-accept">${party('Accepted by', rep.preparedFor)}${party('For ' + brand.name, rep.preparedBy)}</div>`] : [])], 'p-qterms', 300);
+      ...(priced ? [`<div class="rp-signs" id="p-accept">${party('Accepted by', rep.preparedFor)}${party('For ' + brand.name, rep.preparedBy)}</div>`] : [])], 'p-qterms', priced ? 280 : 120);
   }
 
   if (works) { quotePages(); return finish(); }
@@ -6609,6 +7095,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
     else {
       if (sources.length) keys.push(['Water source', sources[0].x.label || 'Marked', [sources[0].room ? roomName(sources[0].room) : null, sources.length > 1 ? `+${sources.length - 1} more` : null].filter(Boolean).join(' · ')]);
       if (affected.length) keys.push(['Affected area', affTotal.toFixed(1) + ' m²', affRooms.size ? `${affRooms.size} room${affRooms.size > 1 ? 's' : ''}: ${[...affRooms.keys()].map(roomName).join(', ')}` : '']);
+      else if (mm && mm.totals && mm.totals.floorM2 && mm.totals.floorM2.total > 0) keys.push(['Moisture spread', mm.totals.floorM2.total.toFixed(1) + ' m²', 'Indicative (model / scrub)']);
       if (readings.length) keys.push(['Moisture readings', String(readings.length), top ? `Highest ${fmtVal(top.x.value)}${top.room ? ' · ' + roomName(top.room) : ''}` : '']);
       if (rems.length) keys.push(rep.indicativeRemovals ? ['Strip-out', 'About ' + remA.toFixed(1) + ' m²', 'Indicative; final extent set on site'] : ['Removal', remL.toFixed(2) + ' lm', remA > 0 ? remA.toFixed(2) + ' m² of lining' : 'lineal only']);
     }
@@ -6636,7 +7123,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
       hero.innerHTML = `<svg class="rp-iso" width="${RP_CW}" height="${f1(r.H)}" viewBox="0 0 ${r.W} ${f1(r.H)}" font-family="${FONT}">${r.body}</svg>`;
       hero.setAttribute('data-top', f1(topY)); hero.style.top = f1(topY) + 'px';
     } else {
-    const heroLayers = { dims: false, furniture: false, affected: true, readings: false, removals: false, sources: false, wetzones: false };
+    const heroLayers = { dims: false, furniture: false, affected: true, moisture: true, readings: false, removals: false, sources: false, wetzones: false };
     const hp0 = renderPlan(doc, geo, { markup: true, bare: true, noTags: true, layers: heroLayers });
     const k0 = Math.min(RP_CW / hp0.drawn.w, (botY - topY) / hp0.drawn.h, 1.15);
     const hp = renderPlan(doc, geo, { markup: true, bare: true, noTags: true, layers: heroLayers, lk: clamp(8 / (15 * k0), 0.8, 2.4) });
@@ -6659,7 +7146,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
         return `<tr><td class="rp-ref">${esc(EQUIP[equipType(x)].code)}</td><td>${esc(EQUIP[equipType(x)].label)}</td><td>${esc(x.label || '—')}</td><td>${esc((roomAt(geo, x.pos) ? roomName(roomAt(geo, x.pos)) : '—'))}</td><td>${isPlanned(x) ? 'Proposed' : `Visit ${pv.n}${visitDayLabel(pv) ? ' · ' + esc(visitDayLabel(pv)) : ''}`}</td><td>${isPlanned(x) ? '—' : rv && visitIdx(baseDoc, rv.id) <= visitIdx(baseDoc, vid) ? `Visit ${rv.n}${visitDayLabel(rv) ? ' · ' + esc(visitDayLabel(rv)) : ''}` : 'On site'}</td>${initial ? '' : `<td class="n">${dd != null ? dd : '—'}</td>`}</tr>`; });
       const tbl = frag(`<div><table><thead><tr><th>Code</th><th>Type</th><th>Label</th><th>Room</th><th>Placed</th><th>Removed</th>${initial ? '' : '<th class="n">Days</th>'}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
       body.append(tbl);
-      const prog = initial && rep.findings && rep.findings.programme.length ? frag(`<div><h2>Programme</h2><table><thead><tr><th>When</th><th>What happens</th></tr></thead><tbody>${rep.findings.programme.map(x => `<tr><td class="rp-ref" style="white-space:nowrap;padding-right:14px">${esc(x.when)}</td><td>${esc(x.text)}</td></tr>`).join('')}</tbody></table></div>`) : null;
+      const prog = initial && rep.findings && rep.findings.programme.length ? frag(`<div><h2>Programme</h2><table><thead><tr><th>When</th><th>What happens</th></tr></thead><tbody>${rep.findings.programme.map(x => `<tr><td class="rp-ref rp-nowrap">${esc(x.when)}</td><td>${esc(x.text)}</td></tr>`).join('')}</tbody></table></div>`) : null;
       if (prog) body.append(prog);
       const avail = Math.max(240, RP_BODY_H - tbl.offsetHeight - (prog ? prog.offsetHeight + 16 : 0) - 80);
       const eqDoc = { ...doc, markup: { ...doc.markup, equipment: shown.map(x => ({ ...x, removed: null, status: shown.every(isPlanned) ? undefined : x.status })), readings: [], removals: [] } };
@@ -6674,6 +7161,26 @@ function buildReport(baseDoc, geo, host, vid, kind) {
 
   /* 2. summary: what was found, strictly from the document, then the user's own text */
   const completion = dm && rtype === 'final' ? completionStatement(dm) : '';
+  const mmBoxHTML = () => {
+    if (!mm || !mm.hasSpread) return '';
+    const bits = [];
+    const fmtS = (lbl, s, u) => {
+      if (!s || !(s.total > 0)) return;
+      const parts = [];
+      if (s.measured > 0) parts.push(`${s.measured.toFixed(1)} ${u} measured`);
+      if (s.scoper > 0) parts.push(`${s.scoper.toFixed(1)} ${u} scrubbed`);
+      if (s.estimated > 0) parts.push(`${s.estimated.toFixed(1)} ${u} estimated`);
+      bits.push(`<b>${lbl}:</b> ${s.total.toFixed(1)} ${u}${parts.length ? ` (${parts.join(', ')})` : ''}`);
+    };
+    if (mm.totals) {
+      fmtS('Floor spread', mm.totals.floorM2, 'm²');
+      fmtS('Wall lining', mm.totals.wallM2, 'm²');
+      fmtS('Skirting', mm.totals.skirtingLm, 'lm');
+    }
+    const hintMsgs = mm.hints.map(h => typeof h === 'string' ? h : h.message).filter(Boolean);
+    const hintTxt = hintMsgs.length ? `<div class="rp-mmnote">Follow-up checks noted: ${esc(hintMsgs.slice(0, 3).join('; '))}.</div>` : '';
+    return `<div class="rp-mmodel"><b>Indicative moisture spread (source + scrub model):</b> ${bits.length ? bits.join(' · ') : `${mm.floors.length} floor zone${mm.floors.length === 1 ? '' : 's'}, ${mm.faces.length} wall face${mm.faces.length === 1 ? '' : 's'}`}.<div class="rp-mmnote">Modelled spread is indicative only; measured readings, scrubbed extent, and modelled estimates are shown separately. Final scope is confirmed on site.</div>${hintTxt}</div>`;
+  };
   if (dm) {
     const li = [], c = dm.counts, prevV = visitsOf(baseDoc)[visitIdx(baseDoc, vid) - 1];
     const refList = ps => ps.length ? ps.map(p => p.ref).join(', ') : 'none';
@@ -6733,16 +7240,18 @@ function buildReport(baseDoc, geo, host, vid, kind) {
       const cs = CAUSE_STATUS[F.cause.status], none = '<div class="rp-sbody rp-snone">None recorded.</div>';
       const sect = (title, body, id) => `<div class="rp-sect"${id ? ` id="${id}"` : ''}><div class="rp-sbar">${esc(title)}</div>${body}</div>`;
       const kv = rows => { const r = rows.filter(x => x[1]); let h = ''; for (let i = 0; i < r.length; i += 2) h += `<tr><td class="k">${esc(r[i][0])}</td><td${r[i + 1] ? '' : ' colspan="3"'}>${r[i][2] || esc(r[i][1])}</td>${r[i + 1] ? `<td class="k">${esc(r[i + 1][0])}</td><td>${r[i + 1][2] || esc(r[i + 1][1])}</td>` : ''}</tr>`; return `<table class="rp-kv"><tbody>${h}</tbody></table>`; };
-      const tab = (heads, rows) => `<table class="rp-st"><thead><tr>${heads.map(h => `<th${h[1] ? ` style="width:${h[1]}px"` : ''}${h[2] ? ' class="n"' : ''}>${esc(h[0])}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+      const tab = (heads, rows) => `<table class="rp-st"><thead><tr>${heads.map(h => { const cls = [h[1] ? 'rp-w' + h[1] : '', h[2] ? 'n' : ''].filter(Boolean).join(' '); return `<th${cls ? ` class="${cls}"` : ''}>${esc(h[0])}</th>`; }).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
       const ul = a => a.length ? `<div class="rp-sbody"><ul class="rp-sq">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : none;
+      const mmBlock = mmBoxHTML();
       flow('findings', 'Findings', [
         sect('Inspection summary', kv([
           ['Inspection date', inspected != null ? fmtDay(inspected) : ''], ['Inspected by', visit.by || rep.preparedBy],
-          ['Cause', F.cause.title], ['Cause status', cs[0], `<span class="rp-sdot" style="background:${cs[1]}"></span>${esc(cs[0])}`],
+          ['Cause', F.cause.title], ['Cause status', cs[0], `<span class="rp-sdot ${esc(F.cause.status)}"></span>${esc(cs[0])}`],
           ['Areas affected', areas.join(', ')], ['Highest reading', hi ? `${fmtVal(hi.x.value)}${hi.room ? ', ' + roomName(hi.room).toLowerCase() : ''}` : ''],
           ['Strip-out', rems.length ? `About ${remA.toFixed(1)} m²${rep.indicativeRemovals ? ' (indicative)' : ''}` : 'None proposed'], ['Drying', F.dryingDays ? `Up to ${F.dryingDays} day${F.dryingDays === 1 ? '' : 's'}${eqP.length ? ': ' + equipCounts(eqP) : ''}` : (eqP.length ? equipCounts(eqP) : 'None proposed')],
           ...(F.quoteRef ? [['Quote', F.quoteRef]] : [])])),
         sect('Cause of damage', F.cause.text ? `<div class="rp-sbody">${F.cause.text.split(/\n\s*\n/).map(x => `<p>${esc(x)}</p>`).join('')}</div>` : none),
+        ...(mmBlock ? [mmBlock] : []),
         sect('Findings', F.found.length ? tab([['Location', 150], ['Finding'], ['Reading', 62, 1]], F.found.map(x => `<tr><td>${esc(x.area)}</td><td>${esc(x.text)}</td><td class="n"><b>${esc(x.readings || '—')}</b></td></tr>`)) : none),
         sect('Affected materials', F.affected.length ? tab([['Area', 78], ['Material'], [rep.indicativeRemovals ? 'Extent (approx.)' : 'Extent', 118]], F.affected.map(x => `<tr><td>${esc(x.area)}</td><td>${esc(x.material)}</td><td>${esc(x.extent || '—')}</td></tr>`)) + (rep.indicativeRemovals ? '<div class="rp-snote">Extents are indicative. Final extent is set on site: strip-out continues to dry material.</div>' : '') : none),
         sect('Still to confirm', ul(F.open))], 'p-summary');
@@ -6765,6 +7274,8 @@ function buildReport(baseDoc, geo, host, vid, kind) {
     const blocks = [`<p class="rp-lede">Recorded on site${inspected != null ? ' on ' + esc(fmtDay(inspected)) : ''}. Every figure below is taken from the plan, readings and markup in this report.</p>`,
       `<h2>What was found</h2>`];
     if (li.length) blocks.push(...li.map(x => `<ul class="rp-facts"><li>${x}</li></ul>`)); else blocks.push('<p>Nothing has been marked on the plan yet.</p>');
+    const mmBlock = mmBoxHTML();
+    if (mmBlock) blocks.push(mmBlock);
     if (rep.summary.trim()) blocks.push('<h2>Summary</h2>', ...rep.summary.trim().split(/\n\s*\n/).map(p => `<p class="rp-free">${esc(p)}</p>`));
     if (rep.recommendations.trim()) blocks.push('<h2>Recommendations</h2>', ...rep.recommendations.trim().split(/\n\s*\n/).map(p => `<p class="rp-free">${esc(p)}</p>`));
     flow('summary', 'Summary of findings', blocks, 'p-summary');
@@ -7071,7 +7582,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
     const roomLink = r => !r ? '—' : pagedRooms.includes(r) ? `<a href="#room-${safeId(r.id)}">${esc(roomName(r))}</a>` : esc(roomName(r));
     const status = x => multi ? (x._done ? `<b>Done</b> · visit ${visitById(baseDoc, x.doneVisit || itemVisit(x)).n}` : 'Proposed') + (x.note ? ' · ' : '') : '';
     const rows = rems.map(x => {
-      const w = geo.wallById.get(x.wallId), e = model.elevByWall.get(w.id), Lr = removalLen(x, w), hM = removalHeightM(x, w), item = ITEMS[x.item] ? x.item : 'other';
+      const w = geo.wallById.get(x.wallId), e = model.elevByWall.get(w.id), Lr = removalLen(x, w), hM = removalBandM(x, w), item = ITEMS[x.item] ? x.item : 'other';
       return `<tr id="x-${safeId(x.id)}"><td class="rp-ref"><span class="rp-tag">${esc(remRefs.get(x.id))}</span></td><td>${roomLink(readingRoom(geo, doc, x, model.memo))}</td><td>${esc(e ? e.letter : '—')}</td><td>${ITEMS[item].label}</td><td class="n">${Lr.toFixed(2)}</td><td class="n">${hM > 0 ? Math.round(hM * 1000) : '—'}</td><td class="n">${Lr * hM > 0 ? (Lr * hM).toFixed(2) : '—'}</td>${qRef.size ? `<td class="n">${qRef.get(x.id) || '—'}</td>` : ''}<td>${status(x)}${esc(x.note || '')}</td></tr>`;
     });
     // flooring lifted (drawn on the floor): one row each, by area
@@ -7110,6 +7621,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
       'Readings are as displayed by the meter and are comparative; reference readings are taken from unaffected areas of the same material.',
       `Status colours use this job's display thresholds (elevated from ${thr.damp}%, wet from ${thr.wet}%). They are a display aid only and not an industry standard.`,
       'The moisture line joins the points marked on site along each wall; it is not extended beyond the outermost points and does not interpolate readings.',
+      ...(mm && mm.hasSpread ? ['Indicative moisture spread combines the recorded water source, scoper scrub/boundary marks, and meter readings to visualise approximate migration. Modelled and scrubbed zones are indicative only and are confirmed on site during works.'] : affected.some(a => a.method === 'scrub' || a.indicative) ? ['Scrubbed or indicative affected areas show the scoper’s on-site visual/tactile extent of moisture migration and are confirmed during works.'] : []),
       doc.planSource === 'drawing' ? "No LiDAR scan was taken. The floor plan is traced from the builder's drawing, so room sizes and the positions of readings are approximate." : 'Floor plans and dimensions come from a LiDAR scan of the property and are approximate.',
       ...(multi ? [`Return visits re-measure the same points. Each point's values are shown only for the visits on which it was measured; nothing is estimated between visits or between points. The drying goal (${esc(goalOf(baseDoc).label)}) is this job's display aid, not a standard.`] : []),
       `Report generated ${esc(fmtDay(Date.now()))} with SecureScan.`
@@ -7261,16 +7773,17 @@ let reportSheet = null;
 function progressKind() { const v = visitById(st.doc, viewedVisit()), vs = visitsOf(st.doc); return v.type !== 'initial' ? v.type : vs[vs.length - 1].type === 'final' ? 'final' : 'monitoring'; }
 const EXPORT_NAMES = { inspection: 'inspection-report', quote: 'quote', scope: 'scope-of-works', monitoring: 'monitoring-report', final: 'final-report' };
 /* kind: 'inspection' | 'quote' | 'scope' | 'monitoring' | 'final'. Hosted: exportReport carries the kind and a file name. */
-function exportReport(kind) {
+async function exportReport(kind) {
   if (!st.doc) return;
   if (HOST) {
-    const out = withReport((host, r) => ({ links: reportLinksOf(host, r.pages), html: reportDocument(host, r.model.brand, r.model.rep.title) }), kind);
-    post({ type: 'exportReport', html: out.html, links: out.links, kind, filename: `${fileBase()}-${EXPORT_NAMES[kind]}.pdf` });
-    toast(`${kind === 'quote' ? 'Quote' : kind === 'scope' ? 'Scope of works' : 'Report'} sent · ${out.links.pages} pages`);
+    const links = reportLinks(kind);
+    const html = await reportHTMLFlat(kind);
+    post({ type: 'exportReport', html, links, kind, filename: `${fileBase()}-${EXPORT_NAMES[kind]}.pdf` });
+    toast(`${kind === 'quote' ? 'Quote' : kind === 'scope' ? 'Scope of works' : 'Report'} sent · ${links.pages} pages`);
     return;
   }
   if (onPublishedPage()) {
-    const html = reportHTML(kind);
+    const html = await reportHTMLFlat(kind);
     deliver(`${fileBase()}-${EXPORT_NAMES[kind]}.html`, 'text/html', null, new Blob([html], { type: 'text/html' }))
       .then(ok => { if (ok) toast('Saved. Open the file and print it to PDF'); });
     return;
@@ -7278,6 +7791,7 @@ function exportReport(kind) {
   const root = $('print-root');
   root.textContent = ''; root.className = 'rp';
   withReport((host, r) => { root.style.setProperty('--acc', r.model.brand.accent); for (const sec of r.pages) root.append(sec); }, kind);
+  if (root.querySelector('svg.rp-pmsvg')) await flattenPhotoMarkups(root);
   try { reportSheet = new CSSStyleSheet(); reportSheet.replaceSync('@page { size: 595px 842px; margin: 0 } @media print { html, body { background: #fff } }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, reportSheet]; }
   catch (e) { reportSheet = null; }
   window.print();
@@ -7381,12 +7895,11 @@ function exportSVG(markup) {
   deliver(fileBase() + (markup ? '-marked-up-plan.svg' : '-floor-plan.svg'), 'image/svg+xml', utf8Base64(svgFile), new Blob([svgFile], { type: 'image/svg+xml' }))
     .then(ok => { if (ok) toast('Exported SVG'); });
 }
-/* The v1.7 drawings as sheets: every room with wall items unfolded, or the cutaway (affected rooms on a large floor). */
+/* The v1.7 drawings as sheets: every room with wall items unfolded, or the 3D cutaway overview. */
 function drawingSheet(kind) {
   const D = vdoc();
   if (kind === 'net') return renderNetSheet(D, st.geo, netRooms(D, st.geo, false));
-  const scope = st.geo.rooms.length > 4 && markedRooms(D, st.geo).length < st.geo.rooms.length ? 'affected' : 'all';
-  return renderIso(D, st.geo, { scope, W: 1000 });
+  return renderCut(D, st.geo, { W: 1000 });
 }
 function exportDrawingSVG(kind) {
   const sh = drawingSheet(kind);
@@ -7463,9 +7976,9 @@ async function buildPack(mode, progress) {
   if (elevs.length) await put('wall-elevations.png', 'image/png', png(() => renderElevationSheet(D, geo, elevs)));
   await put('schedule.csv', 'text/csv', text(scheduleCSV(doc, geo)));
   await put('moisture-scope-sheet.html', 'text/html', text(scopeSheetHTML(buildScopeSheet(D, geo))));
-  await put('assessment-report.html', 'text/html', text(reportHTML()));
-  if (doc.markup.scope && pricesVisible) await put('quote.html', 'text/html', text(reportHTML('quote')));
-  if (doc.markup.scope) await put('scope.html', 'text/html', text(reportHTML('scope')));
+  await put('assessment-report.html', 'text/html', text(await reportHTMLFlat()));
+  if (doc.markup.scope && pricesVisible) await put('quote.html', 'text/html', text(await reportHTMLFlat('quote')));
+  if (doc.markup.scope) await put('scope.html', 'text/html', text(await reportHTMLFlat('scope')));
   for (const [item, filename] of photos) {
     const b64 = item.photo.slice(item.photo.indexOf(',') + 1);
     await put(filename, 'image/' + photoMime(item.photo), async () => hosted ? { base64: b64 } : { bytes: base64ToBytes(b64) });
@@ -7526,11 +8039,16 @@ function openExportSheet() {
     item('Marked-up plan SVG', 'Vector drawing with markup and legend', () => exportSVG(true)),
     item('Rooms unfolded SVG', 'Vector drawing of the unfolded rooms', () => exportDrawingSVG('net'), !netCount),
     item('3D overview SVG', 'Vector drawing of the overview', () => exportDrawingSVG('iso'), !netCount),
-    item('Schedule CSV', 'Rooms, readings and removals for Excel', exportCSV)
+    item('Schedule CSV', 'Rooms, readings and removals for Excel', exportCSV),
+    item('MCP / Claude JSON (V2)', 'Structured job, moisture spread, scope & billing data for Claude / MCP reports, quotes and invoices', () => {
+      const txt = JSON.stringify(mcpExport(st.doc, st.geo), null, 2);
+      deliver(fileBase() + '-mcp-v2.json', 'application/json', utf8Base64(txt), new Blob([txt], { type: 'application/json' }))
+        .then(ok => { if (ok) toast('Exported MCP V2 JSON'); });
+    })
   ];
   if (!HOST) more.push(item('Save plan.json', 'The editable document, including photos', () => deliver(fileBase() + '.json', 'application/json', null, new Blob([JSON.stringify(st.doc, null, 1)], { type: 'application/json' }))));
   const list = el('div', { class: 'more-list', hidden: true }, ...more);
-  const toggle = el('button', { class: 'btn more-toggle', type: 'button', 'aria-expanded': 'false', onclick: () => { list.hidden = !list.hidden; toggle.setAttribute('aria-expanded', String(!list.hidden)); toggle.firstChild.textContent = list.hidden ? 'More exports' : 'Fewer exports'; } }, 'More exports', el('small', { text: 'Plan and elevation images, vector drawings, the working sheet, CSV' }));
+  const toggle = el('button', { class: 'btn more-toggle', type: 'button', 'aria-expanded': 'false', onclick: () => { list.hidden = !list.hidden; toggle.setAttribute('aria-expanded', String(!list.hidden)); toggle.firstChild.textContent = list.hidden ? 'More exports' : 'Fewer exports'; } }, 'More exports', el('small', { text: 'Plan and elevation images, vector drawings, the working sheet, CSV, MCP JSON' }));
   items.push(toggle, list);
   openSheet('Export', null, items, { doneLabel: 'Close' });
 }
@@ -7629,6 +8147,10 @@ window.SecureScan = {
   getPlan() { return st.doc ? clone(st.doc) : null; },
   /* The job summary as Markdown (the summary.md of the job pack). */
   summaryMarkdown() { return st.doc ? summaryMarkdown(st.doc, st.geo, { mode: HOST ? 'hosted' : 'zip' }) : null; },
+  /* Structured V2 job export for Claude chat / MCP (reports, quotes, scopes, invoices). */
+  mcpExport() { return st.doc ? mcpExport(st.doc, st.geo) : null; },
+  /* Export the full job pack (hosted bridge or browser .zip). */
+  exportPack() { return exportPack(); },
   /* The assessment report: a self-contained HTML document of 595 x 842 px page boxes, and its internal links. */
   reportHTML(kind) { return st.doc ? reportHTML(kind) : null; },
   /* The same document with marked-up photos flattened: the one to print to PDF (see flattenPhotoMarkups). */

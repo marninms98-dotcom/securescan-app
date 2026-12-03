@@ -512,4 +512,74 @@ final class SyncWordsTests: XCTestCase {
         XCTAssertEqual(SyncStatus.signedOut.symbol, "lock.icloud")
         XCTAssertEqual(SyncText.title("in_progress"), "In progress")
     }
+
+    func testSyncDiffRemovedRemotelyDoesNotResurrect() {
+        let diff = SyncDiff.compute(
+            local: ["photos/a.jpg": "h1", "photos/b.jpg": "h2"],
+            remote: ["photos/b.jpg": "h2"],
+            base: ["photos/a.jpg": "h1", "photos/b.jpg": "h2"]
+        )
+        XCTAssertEqual(diff.removedRemotely, ["photos/a.jpg"])
+        XCTAssertTrue(diff.upload.isEmpty)
+        let localEntries = [
+            "photos/a.jpg": SyncFileEntry(path: "photos/a.jpg", kind: "photo", bytes: 100, sha256: "h1", updatedAt: "2026-01-01T00:00:00Z"),
+            "photos/b.jpg": SyncFileEntry(path: "photos/b.jpg", kind: "photo", bytes: 200, sha256: "h2", updatedAt: "2026-01-01T00:00:00Z"),
+        ]
+        let remoteEntries = [
+            "photos/b.jpg": SyncFileEntry(path: "photos/b.jpg", kind: "photo", bytes: 200, sha256: "h2", updatedAt: "2026-01-01T00:00:00Z"),
+        ]
+        let merged = SyncDiff.manifest(local: localEntries, remote: remoteEntries,
+                                       removedHere: diff.removedHere, removedRemotely: diff.removedRemotely)
+        XCTAssertEqual(merged.map(\.path), ["photos/b.jpg"])
+    }
+
+    func testSyncPathsRejectsPlanJsonAndTimeoutsNotOffline() {
+        XCTAssertFalse(SyncPaths.isSyncable("plan.json"))
+        XCTAssertTrue(SyncPaths.isSyncable("photos/p1.jpg"))
+        XCTAssertNotEqual(SyncError.from(urlError: .timedOut), .offline)
+    }
+
+    func testPlanMergeMonotonicDoneRemovedAndHistoryMerge() {
+        let local: [String: Any] = [
+            "version": 1,
+            "markup": [
+                "readings": [
+                    ["id": "r1", "value": 18.0, "history": [["visit": "v1", "value": 30.0], ["visit": "v2", "value": 18.0]]],
+                ],
+                "removals": [
+                    ["id": "x1", "done": true, "doneVisit": "v2",
+                     "photos": [["stage": "before", "photo": "photos/x1-1.jpg"], ["stage": "after", "photo": "photos/x1-2.jpg"]]],
+                ],
+                "equipment": [
+                    ["id": "e1", "type": "airmover", "placed": "v1", "removed": "v2"],
+                ],
+            ],
+        ]
+        let server: [String: Any] = [
+            "version": 1,
+            "markup": [
+                "readings": [
+                    ["id": "r1", "value": 30.0],
+                ],
+                "removals": [
+                    ["id": "x1", "done": false,
+                     "photos": [["stage": "before", "photo": "photos/x1-1.jpg"]]],
+                ],
+                "equipment": [
+                    ["id": "e1", "type": "airmover", "placed": "v1"],
+                ],
+            ],
+        ]
+        let merged = PlanMerge.merge(local: local, server: server).plan
+        let markup = merged["markup"] as? [String: Any]
+        let readings = markup?["readings"] as? [[String: Any]]
+        let hist = readings?.first?["history"] as? [[String: Any]]
+        XCTAssertEqual(hist?.count, 2)
+        let removals = markup?["removals"] as? [[String: Any]]
+        XCTAssertEqual(removals?.first?["done"] as? Bool, true)
+        let remPhotos = removals?.first?["photos"] as? [[String: Any]]
+        XCTAssertEqual(remPhotos?.count, 2)
+        let equipment = markup?["equipment"] as? [[String: Any]]
+        XCTAssertEqual(equipment?.first?["removed"] as? String, "v2")
+    }
 }

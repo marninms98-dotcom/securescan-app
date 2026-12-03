@@ -177,6 +177,8 @@ protocol CaptureEngine: AnyObject {
     // The world
     var world: CaptureWorld { get }
     func aimSample() -> AimSample?
+    /// Cheap camera world position without performing a raycast (used at 60-120 Hz by overlay/3D layers).
+    func cameraPosition() -> WorldVec?
     func projector(viewport: CGSize) -> Projector?
     /// Everything saved, in this session's world space.
     func overlayMarks() -> [OverlayMark]
@@ -234,6 +236,7 @@ extension CaptureEngine {
     func customTray() -> AnyView? { nil }
     var canRenameRoom: Bool { false }
     func roomSections() -> [String] { [] }
+    func cameraPosition() -> WorldVec? { nil }
     func camera3D(viewport: CGSize) -> Camera3D? { nil }
     var hasTorch: Bool { Torch.available }
 }

@@ -129,10 +129,7 @@ final class ReportPDFMaker: NSObject, WKNavigationDelegate {
         }
 
         progress(0.02, "Laying out the report…")
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            loadContinuation = c
-            wv.loadHTMLString(html, baseURL: nil)
-        }
+        try await loadHTML(html, in: wv, timeout: 30)
 
         var boxes = try await measure(wv)
         guard !boxes.isEmpty else { throw ReportPDFError.noPages }
@@ -148,39 +145,81 @@ final class ReportPDFMaker: NSObject, WKNavigationDelegate {
             progress(0.05 + 0.85 * Double(i) / Double(boxes.count), "Making page \(i + 1) of \(boxes.count)…")
             let pc = WKPDFConfiguration()
             pc.rect = box
-            let data: Data = try await withCheckedThrowingContinuation { (c: CheckedContinuation<Data, Error>) in
-                wv.createPDF(configuration: pc) { result in
+            let data: Data = try await createPDFPage(wv: wv, config: pc, timeout: 30)
+            pages.append(data)
+        }
+
+        progress(0.92, "Adding links…")
+        let box = PageDataBox(pages, links)
+        let (mergedData, removedCount, rawCheck) = try await Task.detached(priority: .userInitiated) { () throws -> (Data, Int, ReportCheck) in
+            let (data, removed) = try ReportPDFMaker.merge(box)
+            let check = ReportCheck.of(data)
+            return (data, removed, check)
+        }.value
+        var check = rawCheck
+        check.webkitLinksRemoved = removedCount
+        check.expectedPages = links?.pages ?? boxes.count
+        check.expectedLinks = links?.links.count ?? 0
+        check.seconds = Date().timeIntervalSince(started)
+        progress(1, "Done")
+        return (mergedData, check)
+    }
+
+    @MainActor
+    private final class OneShotFlag {
+        var settled = false
+    }
+
+    private func loadHTML(_ html: String, in wv: WKWebView, timeout: TimeInterval) async throws {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            loadContinuation = c
+            let timer = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, let cont = self.loadContinuation else { return }
+                    self.loadContinuation = nil
+                    cont.resume(throwing: ReportPDFError.load("timed out loading report layout"))
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: timer)
+            wv.loadHTMLString(html, baseURL: nil)
+        }
+    }
+
+    private func createPDFPage(wv: WKWebView, config: WKPDFConfiguration, timeout: TimeInterval) async throws -> Data {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Data, Error>) in
+            let flag = OneShotFlag()
+            let timer = DispatchWorkItem {
+                MainActor.assumeIsolated {
+                    guard !flag.settled else { return }
+                    flag.settled = true
+                    c.resume(throwing: ReportPDFError.pdf("timed out rendering page"))
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: timer)
+            wv.createPDF(configuration: config) { result in
+                MainActor.assumeIsolated {
+                    guard !flag.settled else { return }
+                    flag.settled = true
+                    timer.cancel()
                     switch result {
                     case .success(let d): c.resume(returning: d)
                     case .failure(let e): c.resume(throwing: ReportPDFError.pdf(e.localizedDescription))
                     }
                 }
             }
-            pages.append(data)
         }
-
-        progress(0.92, "Adding links…")
-        let box = PageDataBox(pages, links)
-        let merged = try await Task.detached(priority: .userInitiated) { () throws -> (Data, Int) in
-            try ReportPDFMaker.merge(box)
-        }.value
-        var check = ReportCheck.of(merged.0)
-        check.webkitLinksRemoved = merged.1
-        check.expectedPages = links?.pages ?? boxes.count
-        check.expectedLinks = links?.links.count ?? 0
-        check.seconds = Date().timeIntervalSince(started)
-        progress(1, "Done")
-        return (merged.0, check)
     }
 
     /// Positions of the page boxes in document coordinates, after fonts and
     /// images are ready.
     private func measure(_ wv: WKWebView) async throws -> [CGRect] {
         let js = """
-        if (document.fonts && document.fonts.ready) { await document.fonts.ready; }
+        if (document.fonts && document.fonts.ready) {
+            await Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 4000); })]);
+        }
         await Promise.all(Array.from(document.images).map(function (img) {
-            if (img.decode) { return img.decode().catch(function () {}); }
-            return img.complete ? null : new Promise(function (r) { img.onload = r; img.onerror = r; });
+            var p = img.decode ? img.decode().catch(function () {}) : (img.complete ? Promise.resolve() : new Promise(function (r) { img.onload = r; img.onerror = r; }));
+            return Promise.race([p, new Promise(function (r) { setTimeout(r, 4000); })]);
         }));
         await new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
         var boxes = Array.from(document.querySelectorAll('.rp-page'));
@@ -191,10 +230,24 @@ final class ReportPDFMaker: NSObject, WKNavigationDelegate {
         });
         """
         let value: Any? = try await withCheckedThrowingContinuation { (c: CheckedContinuation<Any?, Error>) in
+            let flag = OneShotFlag()
+            let timer = DispatchWorkItem {
+                MainActor.assumeIsolated {
+                    guard !flag.settled else { return }
+                    flag.settled = true
+                    c.resume(throwing: ReportPDFError.load("timed out measuring report pages"))
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: timer)
             wv.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { result in
-                switch result {
-                case .success(let v): c.resume(returning: v)
-                case .failure(let e): c.resume(throwing: ReportPDFError.load(e.localizedDescription))
+                MainActor.assumeIsolated {
+                    guard !flag.settled else { return }
+                    flag.settled = true
+                    timer.cancel()
+                    switch result {
+                    case .success(let v): c.resume(returning: v)
+                    case .failure(let e): c.resume(throwing: ReportPDFError.load(e.localizedDescription))
+                    }
                 }
             }
         }
@@ -257,6 +310,11 @@ final class ReportPDFMaker: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         loadContinuation?.resume(throwing: ReportPDFError.load(error.localizedDescription))
+        loadContinuation = nil
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        loadContinuation?.resume(throwing: ReportPDFError.load("WebKit renderer ran out of memory"))
         loadContinuation = nil
     }
 }

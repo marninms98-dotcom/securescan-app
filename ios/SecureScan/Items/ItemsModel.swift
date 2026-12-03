@@ -86,7 +86,8 @@ enum ItemsModel {
         var s = parse(plan: plan ?? [:], names: EditorNamesStore.load(folder))
         let raw = JobFiles.loadRawReadings(folder)
         let interrupted = ScanOpenMarker.exists(folder)
-        let ids = fixIDs(raw: raw, plan: plan, interrupted: interrupted, note: meta?.note)
+        let ids = fixIDs(raw: raw, plan: plan, interrupted: interrupted, note: meta?.note,
+                         unplaced: meta?.unplaced, savedFixIDs: NeedsFix.load(folder))
         s.fixesFromInterruptedScan = interrupted
         s.fixes = raw.filter { ids.contains($0.id) }.map(fixItem)
         return s
@@ -94,20 +95,31 @@ enum ItemsModel {
 
     /// Raw items off the plan that need attention: after an interrupted scan,
     /// every item not on the plan; otherwise the removals the last plan build
-    /// could not place (job.json note), never items the user deleted in the editor.
-    static func fixIDs(raw: [RawReading], plan: [String: Any]?, interrupted: Bool, note: String?) -> Set<String> {
+    /// could not place (`meta.unplaced` / `needs-fix.json`, with legacy note fallback),
+    /// never items the user deleted in the editor.
+    static func fixIDs(raw: [RawReading], plan: [String: Any]?, interrupted: Bool, note: String?,
+                       unplaced: Int? = nil, savedFixIDs: [String] = []) -> Set<String> {
         guard let plan else { return interrupted ? Set(raw.map(\.id)) : [] }
         let onPlan = Recovery.planIds(plan)
         let off = raw.filter { !onPlan.contains($0.id) }
         if interrupted { return Set(off.map(\.id)) }
-        guard let note, note.contains("could not be placed") else { return [] }
+        if !savedFixIDs.isEmpty {
+            let wanted = Set(savedFixIDs)
+            return Set(off.filter { wanted.contains($0.id) }.map(\.id))
+        }
+        let hasUnplaced = (unplaced ?? 0) > 0 || (note ?? "").contains("could not be placed") || (note ?? "").contains("needs a quick fix")
+        guard hasUnplaced else { return [] }
         return Set(off.filter { $0.kind == "removal" }.map(\.id))
     }
 
     static func needsFixCount(folder: JobFolder, plan: [String: Any]?, meta: JobMeta) -> Int {
         let interrupted = ScanOpenMarker.exists(folder)
-        guard interrupted || (meta.note ?? "").contains("could not be placed") else { return 0 }
-        return fixIDs(raw: JobFiles.loadRawReadings(folder), plan: plan, interrupted: interrupted, note: meta.note).count
+        let saved = NeedsFix.load(folder)
+        let hasUnplaced = interrupted || !saved.isEmpty || (meta.unplaced ?? 0) > 0
+            || (meta.note ?? "").contains("could not be placed") || (meta.note ?? "").contains("needs a quick fix")
+        guard hasUnplaced else { return 0 }
+        return fixIDs(raw: JobFiles.loadRawReadings(folder), plan: plan, interrupted: interrupted,
+                      note: meta.note, unplaced: meta.unplaced, savedFixIDs: saved).count
     }
 
     static func fixItem(_ r: RawReading) -> FixItem {

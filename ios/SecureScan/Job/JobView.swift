@@ -59,7 +59,11 @@ final class JobViewModel: ObservableObject {
 
     // MARK: Return visits
 
-    var canReturnVisit: Bool { hasPlan && (meta?.demo != true || SimDemo.active) || ProcessInfo.processInfo.environment["SECURESCAN_PREVIEW"] == "revisit" }
+    var canReturnVisit: Bool {
+        if ProcessInfo.processInfo.environment["SECURESCAN_PREVIEW"] == "revisit" { return true }
+        guard JobsListView.lidarSupported else { return false }
+        return hasPlan && (meta?.demo != true || SimDemo.active)
+    }
 
     func refreshVisitInfo() {
         let url = folder.planURL
@@ -101,10 +105,11 @@ final class JobViewModel: ObservableObject {
         }
     }
 
-    /// The Return visit wrote to plan.json: reload the editor and the 3D view.
+    /// The Return visit wrote to plan.json: reload the editor, the 3D view, and schedule sync.
     func revisitClosed() {
         planVersion += 1
         refreshVisitInfo()
+        SyncCenter.shared.jobChanged(jobID)
     }
 
     /// "Re-measure on the plan": the editor's own re-measure flow.
@@ -334,6 +339,7 @@ struct JobView: View {
     @State private var tab = JobTab.fromEnvironment()
     @State private var showDocuments = false
     @State private var scanning = false
+    @State private var scanUseClassic = false
     @State private var showWalkthrough = false
 
     init(jobID: UUID) {
@@ -439,10 +445,15 @@ struct JobView: View {
                 SimCameraView { scanning = false }
             } else if let meta = vm.meta {
                 Group {
-                    if UserDefaults.standard.bool(forKey: "markWhileScanning") {
-                        LiveScanView(job: meta, onFinished: { _ in scanFinished() }, onDiscarded: { scanning = false }, onClassic: {})
+                    if !scanUseClassic && UserDefaults.standard.bool(forKey: "markWhileScanning") {
+                        LiveScanView(job: meta, deleteFolderOnDiscard: false,
+                                     onFinished: { _ in scanFinished() },
+                                     onDiscarded: { scanning = false },
+                                     onClassic: { scanUseClassic = true })
                     } else {
-                        ScanView(job: meta, onFinished: { _ in scanFinished() }, onDiscarded: { scanning = false })
+                        ScanView(job: meta, deleteFolderOnDiscard: false,
+                                 onFinished: { _ in scanFinished() },
+                                 onDiscarded: { scanning = false })
                     }
                 }
             }
@@ -520,7 +531,7 @@ struct JobView: View {
     private var primary: some View {
         switch vm.dockAction {
         case .startScan:
-            PrimaryButton("Start scan", icon: "viewfinder") { scanning = true }
+            PrimaryButton("Start scan", icon: "viewfinder") { scanUseClassic = false; scanning = true }
         case .walkthrough:
             PrimaryButton("Rooms, photos & voice", icon: "square.grid.2x2") { showWalkthrough = true }
         case .scope(let done, let total):

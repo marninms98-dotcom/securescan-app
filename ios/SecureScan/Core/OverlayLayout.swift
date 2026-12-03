@@ -229,8 +229,8 @@ enum OverlayLayout {
                     else { anchor = CGPoint(x: g.midX, y: g.maxY + 3); below = true }
                 }
             case .skirting, .lineDraft:
-                guard m.points.count >= 2, let seg = proj.projectSegment(m.points[0], m.points[1]) else { continue }
-                let (a, b) = clipToScreen(cg(seg.0), cg(seg.1), vp)
+                guard m.points.count >= 2, let seg = proj.projectSegment(m.points[0], m.points[1]),
+                      let (a, b) = clipToScreen(cg(seg.0), cg(seg.1), vp) else { continue }
                 // Only a sliver on screen (or under the torch / 0.5x): no label, rather than one
                 // floating away from its line.
                 guard hypot(b.x - a.x, b.y - a.y) >= minVisibleLine else { continue }
@@ -259,8 +259,8 @@ enum OverlayLayout {
                 let bb = bounds(sp.map(cg))
                 anchor = CGPoint(x: bb.midX, y: bb.minY - 6)
             case .hover(.skirting):
-                guard m.points.count >= 2, let seg = proj.projectSegment(m.points[0], m.points[1]) else { continue }
-                let (a, b) = clipToScreen(cg(seg.0), cg(seg.1), vp)
+                guard m.points.count >= 2, let seg = proj.projectSegment(m.points[0], m.points[1]),
+                      let (a, b) = clipToScreen(cg(seg.0), cg(seg.1), vp) else { continue }
                 guard hypot(b.x - a.x, b.y - a.y) >= minVisibleLine else { continue }
                 anchor = CGPoint(x: (a.x + b.x) / 2, y: min(a.y, b.y) - 8)
             case .hover(.face), .hover(.faceBlue):
@@ -335,16 +335,16 @@ enum OverlayLayout {
         return r
     }
 
-    /// The part of a screen segment inside the viewport (for anchoring a label on what is visible).
-    static func clipToScreen(_ a: CGPoint, _ b: CGPoint, _ vp: CGSize) -> (CGPoint, CGPoint) {
+    /// The part of a screen segment inside the viewport (nil when wholly off-screen).
+    static func clipToScreen(_ a: CGPoint, _ b: CGPoint, _ vp: CGSize) -> (CGPoint, CGPoint)? {
         var t0: CGFloat = 0, t1: CGFloat = 1
         let d = CGPoint(x: b.x - a.x, y: b.y - a.y)
         for (p, q) in [(-d.x, a.x), (d.x, vp.width - a.x), (-d.y, a.y), (d.y, vp.height - a.y)] {
-            if p == 0 { if q < 0 { return (a, b) }; continue }
+            if p == 0 { if q < 0 { return nil }; continue }
             let t = q / p
             if p < 0 { t0 = max(t0, t) } else { t1 = min(t1, t) }
         }
-        guard t0 <= t1 else { return (a, b) }
+        guard t0 <= t1 else { return nil }
         return (CGPoint(x: a.x + d.x * t0, y: a.y + d.y * t0), CGPoint(x: a.x + d.x * t1, y: a.y + d.y * t1))
     }
 

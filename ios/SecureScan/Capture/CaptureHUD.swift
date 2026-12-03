@@ -95,6 +95,9 @@ struct CaptureHUD: View {
         .animation(.easeInOut(duration: 0.2), value: hud.undoVisible)
         .animation(.easeInOut(duration: 0.2), value: hud.tipsOpen)
         .onChange(of: hud.saveTick) { _, _ in saved() }
+        .onAppear { torchOn = Torch.isOn }
+        .onChange(of: hud.tool) { _, _ in torchOn = Torch.isOn }
+        .onChange(of: hud.display.room) { _, _ in torchOn = Torch.isOn }
     }
 
     // MARK: Top bar (black)

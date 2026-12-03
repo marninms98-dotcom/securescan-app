@@ -2,7 +2,7 @@
    Never shipped in editor.html. Photos are prepared as the editor stores them: oriented, 1280 px long edge,
    JPEG quality 70, as data URLs. */
 'use strict';
-const sharp = require('/opt/npm-tools/node_modules/sharp');
+const { loadReferencePhoto } = require('./deps');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -11,7 +11,7 @@ const json = f => JSON.parse(fs.readFileSync(path.join(WEB, f), 'utf8'));
 const cache = new Map();
 async function photo(name) {
   if (!cache.has(name)) {
-    const buf = await sharp(path.join(ROOT, 'reference', name)).rotate().resize(1280, 1280, { fit: 'inside' }).jpeg({ quality: 70 }).toBuffer();
+    const buf = await loadReferencePhoto(ROOT, name, 1280);
     cache.set(name, 'data:image/jpeg;base64,' + buf.toString('base64'));
   }
   return cache.get(name);

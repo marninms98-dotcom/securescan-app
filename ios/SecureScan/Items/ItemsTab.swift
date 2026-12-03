@@ -17,6 +17,8 @@ final class ItemsViewModel: ObservableObject {
     private var loadingThumbs = Set<String>()
 
     func load(folder: JobFolder, meta: JobMeta?) {
+        thumbs = [:]
+        loadingThumbs = []
         Task {
             let s = await Task.detached(priority: .userInitiated) { ItemsModel.load(folder: folder, meta: meta) }.value
             snapshot = s
@@ -42,12 +44,14 @@ extension JobViewModel {
     /// readings-raw.json), then reload the editor and the other tabs.
     func editItem(_ item: CapturedItem, value: Double?, material: String?, text: String) {
         let folder = self.folder
+        let id = self.jobID
         Task {
             if let editor { await editor.flushLatestPlan() }
             await Task.detached(priority: .userInitiated) {
                 ItemsModel.edit(folder: folder, item: item, value: value, material: material, text: text)
             }.value
             planVersion += 1
+            SyncCenter.shared.jobChanged(id)
         }
     }
 
@@ -55,10 +59,12 @@ extension JobViewModel {
 
     func deleteItems(ids: [String], kind: CapturedItem.Kind?) {
         let folder = self.folder
+        let id = self.jobID
         Task {
             if let editor { await editor.flushLatestPlan() }
             await Task.detached(priority: .userInitiated) { ItemsModel.delete(folder: folder, ids: ids, kind: kind) }.value
             planVersion += 1
+            SyncCenter.shared.jobChanged(id)
         }
     }
 }
@@ -69,6 +75,7 @@ struct ItemsTab: View {
     @State private var filter: CapturedItem.Filter = .all
     @State private var editing: CapturedItem?
     @State private var discarding: FixItem?
+    @State private var deletingItem: CapturedItem?
 
     private var visible: [CapturedItem] { model.snapshot.items.filter { $0.matches(filter) } }
 
@@ -99,6 +106,12 @@ struct ItemsTab: View {
             Button("Discard", role: .destructive) { vm.deleteItem(id: fix.id, kind: nil) }
         } message: { _ in
             Text("It is removed from this job.")
+        }
+        .confirmationDialog("Delete this item?", isPresented: Binding(get: { deletingItem != nil }, set: { if !$0 { deletingItem = nil } }),
+                            titleVisibility: .visible, presenting: deletingItem) { item in
+            Button("Delete", role: .destructive) { vm.deleteItems(ids: item.allIDs, kind: item.kind) }
+        } message: { item in
+            Text("\(item.title) will be removed from the plan.")
         }
     }
 
@@ -258,7 +271,7 @@ struct ItemsTab: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button(role: .destructive) { vm.deleteItems(ids: item.allIDs, kind: item.kind) } label: { Label("Delete", systemImage: "trash") }
+            Button(role: .destructive) { deletingItem = item } label: { Label("Delete", systemImage: "trash") }
         }
     }
 }

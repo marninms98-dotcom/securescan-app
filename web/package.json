@@ -1,0 +1,17 @@
+{
+  "name": "securescan-web",
+  "version": "1.1.0",
+  "private": true,
+  "description": "SecureScan floor-plan editor, report generator, and test suite",
+  "scripts": {
+    "test": "npm run test:sync && npm run test:glb && npm run test:published && npm run test:editor",
+    "test:sync": "node scripts/check-sync.mjs",
+    "test:glb": "node test/glb-import.test.js",
+    "test:published": "node test/published-page.test.js",
+    "test:editor": "node test/run-tests.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.52.0",
+    "sharp": "^0.34.1"
+  }
+}

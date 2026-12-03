@@ -1,8 +1,8 @@
 // Checks the claude.ai published-page export path: every export goes through claude.use("downloads").save().
-const { chromium } = require('/opt/npm-tools/node_modules/playwright');
+const { launchChromium } = require('./deps');
 const path = require('path');
 (async () => {
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+  const browser = await launchChromium();
   const page = await browser.newPage({ viewport: { width: 430, height: 932 }, hasTouch: true });
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));

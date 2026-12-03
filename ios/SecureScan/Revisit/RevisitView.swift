@@ -119,6 +119,7 @@ struct RevisitView: View {
 /// The camera and the one capture screen.
 struct RevisitARScreen: View {
     @ObservedObject var model: RevisitModel
+    @Environment(\.scenePhase) private var scenePhase
     let onClose: () -> Void
 
     var body: some View {
@@ -127,6 +128,9 @@ struct RevisitARScreen: View {
         }
         .statusBarHidden()
         .onAppear { model.onClose = onClose }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { VoiceRecorder.shared.ensureRunning() }
+        }
         .alert("Return visit", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
             Button("OK") { model.alert = nil }
         } message: { Text(model.alert ?? "") }

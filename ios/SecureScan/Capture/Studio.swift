@@ -142,6 +142,8 @@ final class StudioEngine: ObservableObject, CaptureEngine {
         return AimSample(camera: camera, forward: f, hit: h?.0, normal: h?.1)
     }
 
+    func cameraPosition() -> WorldVec? { camera }
+
     func projector(viewport: CGSize) -> Projector? { projectorFor(viewport) }
     func overlayMarks() -> [OverlayMark] { saved }
 

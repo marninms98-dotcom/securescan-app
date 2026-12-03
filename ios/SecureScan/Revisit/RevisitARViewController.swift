@@ -40,8 +40,9 @@ final class RevisitARViewController: UIViewController, ARSCNViewDelegate {
         super.viewDidAppear(animated)
         guard !started else { return }
         started = true
-        restart(worldMap: model?.start == .corners ? nil : loadWorldMap())
-        model?.arStarted()
+        let map = model?.start == .corners ? nil : loadWorldMap()
+        restart(worldMap: map)
+        model?.arStarted(loadedWorldMap: map != nil)
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -89,6 +90,8 @@ final class RevisitARViewController: UIViewController, ARSCNViewDelegate {
     }
 
     // MARK: Camera for the capture screen
+
+    func cameraPosition() -> WorldVec? { ScanWorld.cameraPosition(sceneView.session) }
 
     func aimSample() -> AimSample? { ScanWorld.aimSample(sceneView.session) }
 

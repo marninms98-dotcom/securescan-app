@@ -144,21 +144,30 @@ enum VoiceProcessor {
     /// listed with the job's notes, and can be transcribed again later.
     static func apply(folder: JobFolder, recording rec: VoiceRecording, result: Result<[GroupedNote], Error>) throws {
         if !folder.hasPlan { _ = try? JobProcessor.buildPlan(folder: folder, modelNote: nil) }
-        guard let data = try? Data(contentsOf: folder.planURL),
-              var doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            throw TranscriptionError.failed("The plan could not be read.")
-        }
-        let start = ISOTime.date(rec.startedAt) ?? Date()
-        var markup = doc["markup"] as? [String: Any] ?? [:]
-        let existing = markup["notes"] as? [[String: Any]] ?? []
         let notes: [GroupedNote]?
         switch result {
         case .success(let n): notes = n
         case .failure: notes = nil
         }
-        markup["notes"] = VoiceNoteMerger.merge(existing: existing, audio: rec.file, recordingStart: start, notes: notes)
-        doc["markup"] = markup
-        try PlanDocument.data(doc).write(to: folder.planURL, options: .atomic)
+        let start = ISOTime.date(rec.startedAt) ?? Date()
+        var writeErr: Error?
+        MoistureJob.planIO.sync {
+            guard let data = try? Data(contentsOf: folder.planURL),
+                  var doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                writeErr = TranscriptionError.failed("The plan could not be read.")
+                return
+            }
+            var markup = doc["markup"] as? [String: Any] ?? [:]
+            let existing = markup["notes"] as? [[String: Any]] ?? []
+            markup["notes"] = VoiceNoteMerger.merge(existing: existing, audio: rec.file, recordingStart: start, notes: notes)
+            doc["markup"] = markup
+            do {
+                try PlanDocument.data(doc).write(to: folder.planURL, options: .atomic)
+            } catch {
+                writeErr = error
+            }
+        }
+        if let writeErr { throw writeErr }
 
         JobFiles.updateVoice(folder) { list in
             guard let i = list.firstIndex(where: { $0.file == rec.file }) else { return }

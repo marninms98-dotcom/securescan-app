@@ -62,12 +62,11 @@ if (res.warnings.length) console.log('Warnings:\n  ' + res.warnings.join('\n  ')
 
 (async () => {
   const png = path.join(OUT, 'polycam-example.png');
+  const { sharp, launchChromium } = require('./deps');
   try {
-    const sharp = require('/opt/npm-tools/node_modules/sharp');
     await sharp(Buffer.from(s)).png().toFile(png);
   } catch (e) {
-    const { chromium } = require('/opt/npm-tools/node_modules/playwright');
-    const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+    const b = await launchChromium();
     const p = await b.newPage({ viewport: { width: (W * S) | 0, height: (H * S) | 0 } });
     await p.setContent(s); await p.screenshot({ path: png }); await b.close();
   }
