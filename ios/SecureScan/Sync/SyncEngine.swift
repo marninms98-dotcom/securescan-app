@@ -340,7 +340,7 @@ actor SyncEngine {
         if let old = state.orgID, old != org { state.uploaded = [:] }
         state.orgID = org
         let remoteMoved = state.lastRevision != row.revision
-        if remoteMoved && (await isJobOpen()) {
+        if remoteMoved, await isJobOpen() {
             SyncStateStore.save(state, id)
             return Pass(status: .waitingForClose)
         }
