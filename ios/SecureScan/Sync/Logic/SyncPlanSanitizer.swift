@@ -43,23 +43,31 @@ enum SyncPlanSanitizer {
     /// Parses `securescan://job?job_id=<uuid>&job_number=SWRESTO-...&address=...&client=...`.
     static func parseDeepLink(_ url: URL) -> DeepLinkJob? {
         guard url.scheme?.lowercased() == "securescan" else { return nil }
+        let host = url.host?.lowercased() ?? ""
+        let firstPath = url.pathComponents.dropFirst().first?.lowercased() ?? ""
+        guard host == "job" || (host.isEmpty && firstPath == "job") else { return nil }
         guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let items = comps.queryItems ?? []
-        func q(_ keys: String...) -> String {
+        func sanitize(_ raw: String, limit: Int) -> String {
+            let cleaned = raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+            let trimmed = String(String.UnicodeScalarView(cleaned)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.count > limit ? String(trimmed.prefix(limit)) : trimmed
+        }
+        func q(_ limit: Int, _ keys: String...) -> String {
             for k in keys {
                 if let v = items.first(where: { $0.name.lowercased() == k })?.value {
-                    let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let t = sanitize(v, limit: limit)
                     if !t.isEmpty { return t }
                 }
             }
             return ""
         }
-        let rawID = q("job_id", "jobid", "id")
+        let rawID = q(64, "job_id", "jobid", "id")
         let pathID = url.pathComponents.last(where: { UUID(uuidString: $0) != nil }) ?? ""
         let id = UUID(uuidString: rawID) != nil ? rawID.lowercased() : (UUID(uuidString: pathID) != nil ? pathID.lowercased() : "")
-        let number = q("job_number", "jobnumber", "number", "ref")
-        let address = q("address", "site_address", "site")
-        let client = q("client", "client_name")
+        let number = q(64, "job_number", "jobnumber", "number", "ref")
+        let address = q(240, "address", "site_address", "site")
+        let client = q(120, "client", "client_name")
         guard !id.isEmpty || !address.isEmpty || !number.isEmpty else { return nil }
         return DeepLinkJob(jobID: id, jobNumber: number, address: address, clientName: client)
     }
@@ -68,68 +76,192 @@ enum SyncPlanSanitizer {
     /// storage paths (`photos/<id>.jpg`) before PATCHing `public.scan_jobs.plan`.
     /// Keeps every other field untouched.
     static func stripInlinePhotos(_ plan: [String: Any]) -> [String: Any] {
+        materializeAndStripInlinePhotos(plan, fileExists: nil, writeFile: nil)
+    }
+
+    /// Materializes every inline `data:image/...;base64,...` payload in `plan` to a
+    /// real file under `photos/` (via `writeFile`) before replacing the data URL with
+    /// the relative path. Uses content-hashed filenames when a file at the default
+    /// path already exists with different bytes (or for multi-visit history / removal
+    /// photos / brand logo) so Visit 2+ photos never overwrite Visit 1's photo and
+    /// never fabricate a missing path on disk.
+    static func materializeAndStripInlinePhotos(
+        _ plan: [String: Any],
+        fileExists: ((String) -> Bool)?,
+        writeFile: ((String, Data) -> Bool)?
+    ) -> [String: Any] {
         var out = plan
         guard var markup = out["markup"] as? [String: Any] else { return out }
 
         if let readings = markup["readings"] as? [[String: Any]] {
-            markup["readings"] = readings.map { sanitizeItem($0, fallbackPrefix: "photos") }
+            markup["readings"] = readings.map { sanitizeItem($0, fallbackPrefix: "photos", fileExists: fileExists, writeFile: writeFile) }
         }
         if let sources = markup["sources"] as? [[String: Any]] {
-            markup["sources"] = sources.map { sanitizeItem($0, fallbackPrefix: "photos") }
+            markup["sources"] = sources.map { sanitizeItem($0, fallbackPrefix: "photos", fileExists: fileExists, writeFile: writeFile) }
         }
         if let removals = markup["removals"] as? [[String: Any]] {
             markup["removals"] = removals.map { rem -> [String: Any] in
-                var r = sanitizeItem(rem, fallbackPrefix: "photos")
+                var r = sanitizeItem(rem, fallbackPrefix: "photos", fileExists: fileExists, writeFile: writeFile)
                 if let photos = r["photos"] as? [[String: Any]] {
                     let remID = (r["id"] as? String) ?? ""
                     r["photos"] = photos.enumerated().map { idx, entry in
-                        sanitizePhotoEntry(entry, defaultID: remID.isEmpty ? nil : "\(remID)-\(idx + 1)")
+                        sanitizePhotoEntry(entry, defaultID: remID.isEmpty ? nil : "\(remID)-\(idx + 1)",
+                                           fileExists: fileExists, writeFile: writeFile)
                     }
                 }
                 return r
             }
         }
         if let photoMarkups = markup["photoMarkups"] as? [[String: Any]] {
-            markup["photoMarkups"] = photoMarkups.map { sanitizeItem($0, fallbackPrefix: "photos") }
+            markup["photoMarkups"] = photoMarkups.map { sanitizeItem($0, fallbackPrefix: "photos", fileExists: fileExists, writeFile: writeFile) }
+        }
+        if var brand = markup["brand"] as? [String: Any],
+           let logo = brand["logo"] as? String, isDataImageURL(logo) {
+            if let rel = resolvePhotoPath(dataURL: logo, explicitFile: brand["logoFile"] as? String,
+                                          fallbackID: "brand-logo", fallbackPrefix: "photos",
+                                          contentHashSuffix: writeFile != nil,
+                                          fileExists: fileExists, writeFile: writeFile) {
+                brand["logo"] = rel
+                brand["logoFile"] = rel
+            }
+            markup["brand"] = brand
         }
         out["markup"] = markup
         return out
     }
 
-    private static func sanitizeItem(_ item: [String: Any], fallbackPrefix: String) -> [String: Any] {
+    private static func sanitizeItem(
+        _ item: [String: Any],
+        fallbackPrefix: String,
+        fileExists: ((String) -> Bool)?,
+        writeFile: ((String, Data) -> Bool)?
+    ) -> [String: Any] {
         var d = item
         let id = (d["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let explicitFile = (d["photoFile"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let photo = d["photo"] as? String, isDataImageURL(photo) {
-            if let f = explicitFile, !f.isEmpty {
-                d["photo"] = f
-            } else if let id, !id.isEmpty {
-                d["photo"] = "\(fallbackPrefix)/\(id).jpg"
-            } else {
-                d["photo"] = NSNull()
-            }
-        }
+        var historyFilesByDataURL: [String: String] = [:]
+
         if let history = d["history"] as? [[String: Any]] {
             d["history"] = history.enumerated().map { idx, entry in
-                sanitizePhotoEntry(entry, defaultID: id.map { "\($0)-h\(idx + 1)" })
+                let rawPhoto = entry["photo"] as? String
+                let visitTag = (entry["visit"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let defaultID = id.map { base in
+                    if let v = visitTag, !v.isEmpty, writeFile != nil { return "\(base)-\(v)" }
+                    return "\(base)-h\(idx + 1)"
+                }
+                let updated = sanitizePhotoEntry(entry, defaultID: defaultID,
+                                                 fileExists: fileExists, writeFile: writeFile)
+                if let rawPhoto, isDataImageURL(rawPhoto), let rel = updated["photo"] as? String {
+                    historyFilesByDataURL[rawPhoto] = rel
+                }
+                return updated
+            }
+        }
+
+        if let photo = d["photo"] as? String, isDataImageURL(photo) {
+            // If this top-level photo mirrors a history entry we just materialized, reuse that exact file
+            // so Visit 2's mirrored top-level photo never points at Visit 1's file.
+            if let matched = historyFilesByDataURL[photo] {
+                d["photo"] = matched
+                d["photoFile"] = matched
+            } else if let rel = resolvePhotoPath(dataURL: photo, explicitFile: explicitFile,
+                                                 fallbackID: id, fallbackPrefix: fallbackPrefix,
+                                                 contentHashSuffix: false,
+                                                 fileExists: fileExists, writeFile: writeFile) {
+                d["photo"] = rel
+                if writeFile != nil { d["photoFile"] = rel }
+            } else {
+                d["photo"] = NSNull()
             }
         }
         return d
     }
 
-    private static func sanitizePhotoEntry(_ entry: [String: Any], defaultID: String?) -> [String: Any] {
+    private static func sanitizePhotoEntry(
+        _ entry: [String: Any],
+        defaultID: String?,
+        fileExists: ((String) -> Bool)?,
+        writeFile: ((String, Data) -> Bool)?
+    ) -> [String: Any] {
         var d = entry
         let explicitFile = (d["photoFile"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let photo = d["photo"] as? String, isDataImageURL(photo) {
-            if let f = explicitFile, !f.isEmpty {
-                d["photo"] = f
-            } else if let defaultID, !defaultID.isEmpty {
-                d["photo"] = "photos/\(defaultID).jpg"
+            if let rel = resolvePhotoPath(dataURL: photo, explicitFile: explicitFile,
+                                          fallbackID: defaultID, fallbackPrefix: "photos",
+                                          contentHashSuffix: false,
+                                          fileExists: fileExists, writeFile: writeFile) {
+                d["photo"] = rel
+                if writeFile != nil { d["photoFile"] = rel }
             } else {
                 d["photo"] = NSNull()
             }
         }
         return d
+    }
+
+    private static func resolvePhotoPath(
+        dataURL: String,
+        explicitFile: String?,
+        fallbackID: String?,
+        fallbackPrefix: String,
+        contentHashSuffix: Bool,
+        fileExists: ((String) -> Bool)?,
+        writeFile: ((String, Data) -> Bool)?
+    ) -> String? {
+        let parsed = decodeDataImageURL(dataURL)
+        let ext = parsed?.ext ?? "jpg"
+
+        // Pure string-only strip (used by callers without disk access)
+        guard let writeFile else {
+            if let f = explicitFile, !f.isEmpty { return f }
+            if let id = fallbackID, !id.isEmpty { return "\(fallbackPrefix)/\(id).\(ext)" }
+            return nil
+        }
+
+        // Disk-backed materialization: ensure the referenced file genuinely exists on disk.
+        let safeID = (fallbackID ?? "").replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
+        if let f = explicitFile, !f.isEmpty, let norm = SyncPaths.normalise(f), SyncPaths.isSyncable(norm) {
+            if fileExists?(norm) == true { return norm }
+            if let bytes = parsed?.data, writeFile(norm, bytes) { return norm }
+        }
+        guard let bytes = parsed?.data, !bytes.isEmpty else {
+            if let f = explicitFile, !f.isEmpty, fileExists?(f) == true { return f }
+            if !safeID.isEmpty {
+                let candidate = "\(fallbackPrefix)/\(safeID).\(ext)"
+                if fileExists?(candidate) == true { return candidate }
+            }
+            return nil
+        }
+        let hash8 = String(SyncHash.sha256(bytes).prefix(8))
+        let base = safeID.isEmpty ? "img-\(hash8)" : safeID
+        let defaultPath = "\(fallbackPrefix)/\(base).\(ext)"
+        let hashedPath = "\(fallbackPrefix)/\(base)-\(hash8).\(ext)"
+
+        let target: String
+        if contentHashSuffix {
+            target = hashedPath
+        } else if fileExists?(defaultPath) == true {
+            // Preserve existing file (e.g., Visit 1 photo) if we're writing different bytes;
+            // content-addressed path avoids overwriting or pointing to a stale image.
+            target = hashedPath
+        } else {
+            target = defaultPath
+        }
+        if fileExists?(target) == true { return target }
+        return writeFile(target, bytes) ? target : nil
+    }
+
+    static func decodeDataImageURL(_ s: String) -> (ext: String, data: Data)? {
+        guard isDataImageURL(s), let comma = s.firstIndex(of: ",") else { return nil }
+        let header = s[..<comma].lowercased()
+        guard header.contains(";base64") else { return nil }
+        let b64 = String(s[s.index(after: comma)...])
+        guard let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), !data.isEmpty else { return nil }
+        let ext: String
+        if header.contains("image/png") { ext = "png" }
+        else if header.contains("image/webp") { ext = "webp" }
+        else { ext = "jpg" }
+        return (ext, data)
     }
 
     /// Re-hydrates relative `"photos/..."` strings back to `data:image/jpeg;base64,...`
@@ -140,8 +272,9 @@ enum SyncPlanSanitizer {
         guard var markup = out["markup"] as? [String: Any] else { return out }
 
         func hydratePhoto(_ val: Any?) -> Any? {
-            guard let s = val as? String, s.hasPrefix("photos/") else { return val }
-            return loadDataURL(s) ?? s
+            guard let s = val as? String, !isDataImageURL(s),
+                  let norm = SyncPaths.normalise(s), norm.hasPrefix("photos/") else { return val }
+            return loadDataURL(norm) ?? s
         }
 
         if let readings = markup["readings"] as? [[String: Any]] {
@@ -185,6 +318,10 @@ enum SyncPlanSanitizer {
                 if let h = hydratePhoto(d["photo"]) { d["photo"] = h }
                 return d
             }
+        }
+        if var brand = markup["brand"] as? [String: Any], let h = hydratePhoto(brand["logo"]) {
+            brand["logo"] = h
+            markup["brand"] = brand
         }
         out["markup"] = markup
         return out
@@ -290,9 +427,17 @@ enum SyncPlanSanitizer {
 
     /// Belt-and-suspenders guard so client dollar figures never appear on trade screens.
     static func stripPrices(_ text: String) -> String {
-        guard let rx = try? NSRegularExpression(pattern: #"\$\s?[0-9][0-9,]*(?:\.[0-9]{1,2})?"#) else { return text }
-        let range = NSRange(text.startIndex..., in: text)
-        return rx.stringByReplacingMatches(in: text, range: range, withTemplate: "[amount hidden]")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let patterns = [
+            #"(?:AUD|A\$|\$)\s?(?:[0-9][0-9,]*(?:\.[0-9]{1,2})?|\.[0-9]{1,2})\s?[kKmM]?\b"#,
+            #"\b[0-9][0-9,]*(?:\.[0-9]{1,2})?\s*(?:ex|inc|excl\.?|incl\.?|\+)\s*GST\b"#
+        ]
+        var result = text
+        for pattern in patterns {
+            if let rx = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+                let range = NSRange(result.startIndex..., in: result)
+                result = rx.stringByReplacingMatches(in: result, range: range, withTemplate: "[amount hidden]")
+            }
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

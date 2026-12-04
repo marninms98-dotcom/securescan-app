@@ -65,6 +65,7 @@ struct CloudScanJob: Identifiable, Equatable {
     var updatedAt: Date?
     var jobNumber: String?
     var clientName: String?
+    var jobID: String?
 
     init?(row: ScanJobRow) {
         guard let id = row.uuid, !row.deleted else { return nil }
@@ -75,9 +76,10 @@ struct CloudScanJob: Identifiable, Equatable {
         self.updatedAt = row.updatedAt
         self.jobNumber = row.jobNumber
         self.clientName = row.clientName
+        self.jobID = row.jobID
     }
 
-    init(id: UUID, title: String, siteAddress: String, revision: Int, updatedAt: Date?, jobNumber: String?, clientName: String?) {
+    init(id: UUID, title: String, siteAddress: String, revision: Int, updatedAt: Date?, jobNumber: String?, clientName: String?, jobID: String? = nil) {
         self.id = id
         self.title = title
         self.siteAddress = siteAddress
@@ -85,6 +87,7 @@ struct CloudScanJob: Identifiable, Equatable {
         self.updatedAt = updatedAt
         self.jobNumber = jobNumber
         self.clientName = clientName
+        self.jobID = jobID
     }
 
     var displayAddress: String {

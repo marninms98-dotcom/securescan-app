@@ -2,8 +2,7 @@
    Uses the globally installed Playwright with the system Chrome, and sharp for PNG checks.
    Screenshots and exported files go to web/test/out/. */
 'use strict';
-const { chromium } = require('/opt/npm-tools/node_modules/playwright');
-const sharp = require('/opt/npm-tools/node_modules/sharp');
+const { launchChromium, sharp, loadReferencePhoto } = require('./deps');
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
@@ -62,7 +61,7 @@ const marksOn = async (page, wallId) => (await plan(page)).markup.readings.filte
 let jpegCache = null;
 async function jpegs() {        // realistic site photos: 1280 px long edge, quality 70, as the editor stores them
   if (!jpegCache) jpegCache = await Promise.all(['moisture-wall.jpg', 'moisture-skirting.jpg', 'inspection-opening.jpg', 'reading-with-tape-measure.jpg', 'wall-blue-tape-marks.jpg']
-    .map(f => sharp(path.join(ROOT, 'reference', f)).resize(1280, 1280, { fit: 'inside' }).jpeg({ quality: 70 }).toBuffer()));
+    .map(f => loadReferencePhoto(ROOT, f, 1280)));
   return jpegCache;
 }
 const dataURL = buf => 'data:image/jpeg;base64,' + buf.toString('base64');
@@ -178,7 +177,7 @@ async function checkRendering(page, doc, name) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+  const browser = await launchChromium();
 
   /* ====================== standalone, phone ====================== */
   console.log('Standalone, phone 430x932 @3x');
@@ -408,7 +407,12 @@ async function checkRendering(page, doc, name) {
     await page.locator('#sheet .kind-seg .chip', { hasText: 'Photo' }).click();
     await page.locator('#sheet .chip', { hasText: 'Inspection opening' }).click();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#sheet button', { hasText: 'Take photo' }).click()]);
-    await chooser.setFiles(path.join(ROOT, 'reference', 'moisture-wall.jpg'));
+    let wallPhotoPath = path.join(ROOT, 'reference', 'moisture-wall.jpg');
+    if (!fs.existsSync(wallPhotoPath)) {
+      wallPhotoPath = path.join(OUT, 'fixture-moisture-wall.jpg');
+      await sharp({ create: { width: 1600, height: 1200, channels: 3, background: { r: 168, g: 160, b: 148 } } }).jpeg({ quality: 80 }).toFile(wallPhotoPath);
+    }
+    await chooser.setFiles(wallPhotoPath);
     await page.waitForFunction(() => !!document.querySelector('#sheet .photo-row img'));
     await page.screenshot({ path: path.join(OUT, 'phone-sheet-photo-note.png') });
     await sheetButton(page, 'Done');
@@ -544,7 +548,7 @@ async function checkRendering(page, doc, name) {
     await (await exportPick(page, 'Moisture & scope sheet')).click();
     assert.strictEqual(await page.evaluate(() => window.__printed), 1);
     const txt = await page.evaluate(() => document.getElementById('print-root').innerText);
-    for (const s of ['SecureWorks WA', 'Moisture & scope sheet', '30 Sample Cr, Testwood, WA', 'CLM-00-000001', 'Ozito digital moisture meter',
+    for (const s of ['SecureWorks Group', 'Moisture & scope sheet', '30 Sample Cr, Testwood, WA', 'CLM-00-000001', 'Ozito digital moisture meter',
       'Readings are as displayed by the meter and are comparative; reference readings are taken from unaffected areas of the same material.',
       'Removal schedule', 'Site photos', 'Inspection opening — pipework in brickwork', 'Wall elevations']) assert.ok(txt.includes(s), 'sheet has: ' + s);
     const rows = await page.$$eval('#print-root table.ps-readings tbody tr', els => els.length);
@@ -1273,7 +1277,7 @@ async function checkRendering(page, doc, name) {
       console.log(`       ${tag}: ${r.info.length} pages, ${links.links.length} links, ${r.annots} PDF link annotations`);
     }
     await page.evaluate(() => SecureScan.debug.viewVisit(null));
-    assert.deepStrictEqual(kinds.initial, ['cover', 'summary', 'plan', 'overview', 'room', 'room', 'room', 'works', 'elev', 'elev', 'table', 'equip', 'notes']);
+    assert.deepStrictEqual(kinds.initial, ['cover', 'summary', 'equip', 'plan', 'overview', 'room', 'room', 'room', 'works', 'elev', 'elev', 'table', 'notes']);
     assert.deepStrictEqual(kinds.monitoring, ['cover', 'summary', 'plan', 'overview', 'room', 'room', 'film', 'progress', 'worksdone', 'elev', 'elev', 'removals', 'equip', 'notes']);
     assert.deepStrictEqual(kinds.final, ['cover', 'summary', 'plan', 'overview', 'room', 'room', 'film', 'progress', 'worksdone', 'elev', 'elev', 'removals', 'equip', 'notes', 'signoff']);
     for (const t of Object.values(kinds)) assert.ok(t.length < 18, 'small sample under 18 pages: ' + t.length);
@@ -1826,7 +1830,7 @@ async function checkRendering(page, doc, name) {
     await rpage.locator('#sheet .swatch[data-c="#1d5c4d"]').click();
     const logo = await sharp({ create: { width: 360, height: 90, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
       .composite([{ input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="90"><rect x="0" y="10" width="70" height="70" rx="8" fill="#1d5c4d"/><text x="86" y="60" font-size="40" font-family="Arial" font-weight="700" fill="#1d5c4d">SecureWorks</text></svg>'), left: 0, top: 0 }]).png().toBuffer();
-    const [chooser] = await Promise.all([rpage.waitForEvent('filechooser'), rpage.locator('#sheet button', { hasText: 'Choose logo' }).click()]);
+    const [chooser] = await Promise.all([rpage.waitForEvent('filechooser'), rpage.locator('#sheet button', { hasText: /^(Choose|Change) logo$/ }).click()]);
     await chooser.setFiles({ name: 'logo.png', mimeType: 'image/png', buffer: logo });
     await rpage.waitForFunction(() => !!document.querySelector('#sheet .logo-prev'));
     await rpage.screenshot({ path: path.join(OUT, 'phone-report-details.png') });
@@ -1849,7 +1853,7 @@ async function checkRendering(page, doc, name) {
     assert.deepStrictEqual(await plan(rpage), fresh, 'old documents without report/brand round-trip unchanged');
     await rpage.evaluate(() => localStorage.removeItem('securescan.brand'));
     const def = await rpage.evaluate(() => SecureScan.reportHTML());
-    assert.ok(def.includes('.rp{--acc:#1f4e79}') && def.includes('<div class="rp-word">SecureWorks WA</div>') && def.includes('Water Damage Assessment'), 'defaults');
+    assert.ok(def.includes('.rp{--acc:#F15A29}') && def.includes('SecureWorks') && def.includes('Water Damage Assessment'), 'defaults');
   });
   await test('v1.5: preview links scroll to the card; Back returns; in normal use no storage warning and the hint never sits on a toast', async () => {
     const doc = await RD.smallPhotoDoc();
@@ -2034,7 +2038,7 @@ async function checkRendering(page, doc, name) {
       if (mime === 'image/png') { const i = await pngInfo(buf); assert.ok(Math.max(i.w, i.h) >= 2000); for (const c of i.corners) assert.deepStrictEqual(c, [255, 255, 255]); }
       if (mime === 'text/html') {
         const html = buf.toString('utf8');
-        assert.ok(html.startsWith('<!DOCTYPE html>') && html.includes('@page') && html.includes('SecureWorks WA') && html.includes('Site photos'));
+        assert.ok(html.startsWith('<!DOCTYPE html>') && html.includes('@page') && html.includes('SecureWorks Group') && html.includes('Site photos'));
         fs.writeFileSync(path.join(OUT, 'hosted-scope-sheet.html'), html);
       }
       if (mime === 'text/csv') assert.deepStrictEqual([...buf.slice(0, 3)], [0xef, 0xbb, 0xbf]);
@@ -2230,6 +2234,144 @@ async function checkRendering(page, doc, name) {
     await sheetButton(small, 'Cancel');
   });
   await test('no page errors (in-app size)', async () => { assert.deepStrictEqual(small.errors, []); });
+
+  /* ====================== V2: moisture spread, scrub brush, MCP export & audit fixes ====================== */
+  console.log('V2 features and audit regressions');
+  const v2 = await openPage(browser, { width: 1280, height: 840 });
+  await test('V2: SecureScan.exportPack and SecureScan.mcpExport contract (incl. pricesVisible redaction)', async () => {
+    await load(v2, SMALL);
+    const hasPack = await v2.evaluate(() => typeof SecureScan.exportPack === 'function' && typeof SecureScan.mcpExport === 'function');
+    assert.strictEqual(hasPack, true);
+    const exp = await v2.evaluate(() => SecureScan.mcpExport());
+    assert.strictEqual(exp.schemaVersion, 'securescan.mcp.v2');
+    assert.strictEqual(exp.job.address, SMALL.address);
+    assert.strictEqual(exp.commercial.pricesVisible, true);
+    assert.ok(exp.commercial.lines.length >= 8 && exp.commercial.totals.totalIncGst > 3000);
+    assert.ok(exp.reportFindingsDraft && exp.reportFindingsDraft.cause && exp.reportFindingsDraft.found.length >= 1);
+    // Trade / crew phone mode: rates and amounts must be redacted
+    const crewExp = await v2.evaluate(() => { SecureScan.setPricesVisible(false); const o = SecureScan.mcpExport(); SecureScan.setPricesVisible(true); return o; });
+    assert.strictEqual(crewExp.commercial.pricesVisible, false);
+    assert.strictEqual(crewExp.commercial.totals, null);
+    assert.ok(crewExp.commercial.lines.every(l => l.rateExGst === null && l.amountExGst === null));
+  });
+
+  await test('V2: moistureModel renders visually across Plan, Elevations, Unfolded Net, 3D Cutaway, Report, and summaryMarkdown', async () => {
+    const doc = clone(SMALL);
+    const w0 = doc.walls[0], r0 = doc.rooms[0];
+    doc.markup.moistureModel = {
+      solved: {
+        floors: [{
+          roomId: r0.id,
+          polygons: [
+            [[0.2, 0.2], [2.4, 0.2], [2.4, 2.0], [0.2, 2.0]],
+            [[0.9, 0.8], [1.4, 0.8], [1.4, 1.3], [0.9, 1.3]]
+          ]
+        }],
+        faces: [{
+          wallId: w0.id, side: 'pos',
+          tideLine: [[[0.1, 0.35], [1.0, 0.55], [1.8, 0.25]]],
+          maxHeight: 0.55, wetLength: 1.7
+        }],
+        totals: {
+          floorM2: { measured: 1.1, scoper: 2.3, estimated: 0.8, total: 4.2 },
+          wallLiningM2: { measured: 0.4, scoper: 0.9, estimated: 0.3, total: 1.6 },
+          skirtingLm: { measured: 1.0, scoper: 1.7, estimated: 0.5, total: 3.2 }
+        },
+        hints: [{ message: 'Check cavity behind shared laundry wall' }]
+      },
+      coverings: { [r0.id]: 'tile' }
+    };
+    await load(v2, doc);
+    const planSvg = await v2.evaluate(() => SecureScan.debug.planSVG(true));
+    assert.ok(planSvg.includes('class="moisture-model"') && planSvg.includes('fill-rule="evenodd"'), 'plan renders moistureModel with dry-island evenodd');
+    const elevSvg = await v2.evaluate(() => SecureScan.debug.elevationSVG());
+    assert.ok(elevSvg.includes('class="elev-model-tide"'), 'elevation renders moistureModel tideLine');
+    const net = await v2.evaluate(rid => SecureScan.debug.roomNet(rid, 'pins', 800, 700), r0.id);
+    assert.ok(net && net.svg.includes('net-moisture-model'), 'unfolded room net renders moistureModel');
+    const cut = await v2.evaluate(() => SecureScan.debug.cut({ W: 700, H: 480 }));
+    assert.ok(cut.svg.includes('cut-moisture-model'), '3D cutaway renders moistureModel');
+    const repHtml = await v2.evaluate(() => SecureScan.reportHTML('initial'));
+    assert.ok(repHtml.includes('class="rp-mmodel"') && repHtml.includes('4.2 m²') && repHtml.includes('Check cavity behind shared laundry wall'), 'report renders moisture spread summary box');
+    const md = await v2.evaluate(() => SecureScan.summaryMarkdown());
+    assert.ok(md.includes('## Moisture spread (model & scoper scrub)') && md.includes('4.2'), 'summaryMarkdown includes moisture spread provenance');
+    const mcp = await v2.evaluate(() => SecureScan.mcpExport());
+    assert.strictEqual(mcp.moistureExtent.moistureModel.hasSpread, true);
+    assert.strictEqual(mcp.moistureExtent.moistureModel.totals.floorM2.scoper, 2.3);
+  });
+
+  await test('V2: Area tool Scrub brush creates an organic indicative affected polygon', async () => {
+    const doc = clone(SINGLE);
+    doc.markup.affected = [];
+    await load(v2, doc);
+    await v2.click('.tool[data-tool="area"]');
+    await v2.locator('#actionbar button', { hasText: /^Scrub/ }).click();
+    const p1 = await v2.evaluate(() => SecureScan.debug.planToClient([0.8, 0.8]));
+    const p2 = await v2.evaluate(() => SecureScan.debug.planToClient([1.8, 1.0]));
+    const p3 = await v2.evaluate(() => SecureScan.debug.planToClient([1.5, 1.7]));
+    await v2.mouse.move(p1[0], p1[1]);
+    await v2.mouse.down();
+    await v2.mouse.move(p2[0], p2[1], { steps: 6 });
+    await v2.mouse.move(p3[0], p3[1], { steps: 6 });
+    await v2.mouse.up();
+    await v2.waitForTimeout(150);
+    const updated = await plan(v2);
+    assert.strictEqual(updated.markup.affected.length, 1, 'scrub stroke committed one affected area');
+    const a = updated.markup.affected[0];
+    assert.strictEqual(a.method, 'scrub');
+    assert.strictEqual(a.indicative, true);
+    assert.ok(Array.isArray(a.polygon) && a.polygon.length >= 6, 'smoothed organic polygon');
+  });
+
+  await test('V2: Staggered equipment hire calculates exact unitDays without overcharging', async () => {
+    const doc = clone(SMALL);
+    // 3 air movers: 2 run for 12 days (v1->v3), 1 removed on visit 2 (3 days: 12 Nov -> 15 Nov).
+    // Exact unitDays = 12 + 12 + 3 = 27 (NOT 3 * 12 = 36).
+    doc.markup.equipment = [
+      { id: 'eqA', type: 'airMover', label: 'AM-1', pos: [1.0, 1.0], placed: 'v1', removed: 'v3' },
+      { id: 'eqB', type: 'airMover', label: 'AM-2', pos: [1.5, 1.0], placed: 'v1', removed: 'v3' },
+      { id: 'eqC', type: 'airMover', label: 'AM-3', pos: [2.0, 1.0], placed: 'v1', removed: 'v2' }
+    ];
+    doc.markup.scope = { items: [{ id: 's1', auto: 'equipment:airMover', rate: 50, include: true }], gst: 0.1, validDays: 30, terms: '' };
+    await load(v2, doc);
+    const exp = await v2.evaluate(() => SecureScan.mcpExport());
+    const eqLine = exp.commercial.lines.find(l => l.autoKey === 'equipment:airMover');
+    assert.ok(eqLine, 'airMover line present');
+    assert.strictEqual(eqLine.qty, 3);
+    assert.strictEqual(eqLine.unitDays, 27, 'exact unitDays = 12 + 12 + 3');
+    assert.strictEqual(eqLine.amountExGst, 1350, '27 unit-days * $50 = $1,350 (no overcharge)');
+  });
+
+  await test('V2: 3D overview export works, buildScopeSheet blocks XSS photo URLs, and structured Findings has zero inline styles', async () => {
+    const doc = clone(SMALL);
+    doc.markup.readings[0].photo = 'javascript:alert(1)" onerror="window.__xss=1';
+    doc.markup.report = {
+      ...(doc.markup.report || {}),
+      findings: {
+        cause: { title: 'Flexi hose failure', status: 'confirmed', text: 'Burst cold braided hose under basin.' },
+        found: [{ area: 'Laundry', text: 'Elevated readings along south wall', readings: '42%' }],
+        affected: [{ area: 'Laundry', material: 'Plasterboard', extent: '2.6 m²' }],
+        recommend: [{ step: 'Strip-out', text: 'Remove lower plasterboard to 1200 mm', by: 'SecureWorks' }],
+        programme: [{ when: 'Day 1', text: 'Isolate & install drying equipment' }],
+        open: ['Confirm subfloor cavity dryness'],
+        excluded: ['Plumbing repair']
+      }
+    };
+    await load(v2, doc);
+    // 1. Scope sheet XSS guard
+    const sheetHtml = await v2.evaluate(() => SecureScan.debug.scopeSheetHTML());
+    assert.ok(!sheetHtml.includes('onerror=') && !sheetHtml.includes('javascript:alert'), 'XSS photo URL blocked in buildScopeSheet');
+    // 2. Structured Findings zero inline style= attributes (strict CSP safe)
+    const repHtml = await v2.evaluate(() => SecureScan.reportHTML('initial'));
+    assert.ok(repHtml.includes('class="rp-sdot confirmed"') && repHtml.includes('rp-w150'), 'CSP-safe Findings classes rendered');
+    assert.ok(!/\sstyle="/.test(repHtml), 'zero inline style attributes in structured Findings report');
+    // 3. 3D overview SVG export no longer throws ReferenceError: renderIso is not defined
+    const [dl] = await Promise.all([
+      v2.waitForEvent('download'),
+      (await exportPick(v2, '3D overview SVG')).click()
+    ]);
+    assert.ok(dl.suggestedFilename().endsWith('-3d-overview.svg'));
+    assert.deepStrictEqual(v2.errors, []);
+  });
 
   await browser.close();
   const failed = results.filter(r => !r[0]);

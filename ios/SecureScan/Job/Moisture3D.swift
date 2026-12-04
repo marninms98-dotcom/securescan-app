@@ -32,9 +32,10 @@ enum Moisture3D {
                 let x = w.a + dir * along + n * (DollhouseMarks.faceOffset + 0.002 + extra)
                 return SCNVector3(Float(x.x), Float(z), Float(x.y))
             }
+            let wallNormal3 = SIMD3<Float>(Float(n.x), 0, Float(n.y))
             for a in f.areas {
-                for loop in a.loops {
-                    let pts = simplify(loop.map { PlanVec($0.x, min(max($0.y, 0), cut)) })
+                let rawLoops = a.loops.map { simplify($0.map { PlanVec($0.x, min(max($0.y, 0), cut)) }) }.filter { $0.count >= 3 }
+                for pts in polygonsWithHoles(rawLoops) {
                     if let node = polygon(pts, map: { p(MoistVec($0.x, $0.y), 0) }, color: blue.withAlphaComponent(fillAlpha(a.provenance)), order: 148) {
                         out.append(node)
                     }
@@ -42,14 +43,14 @@ enum Moisture3D {
                 }
             }
             for e in f.edges {
-                out += band(e.points.map { p($0, 0.004) }, up: SIMD3<Float>(0, 1, 0), width: e.provenance == .estimated ? 0.014 : 0.03,
+                out += band(e.points.map { p($0, 0.004) }, faceNormal: wallNormal3, width: e.provenance == .estimated ? 0.014 : 0.03,
                             dashed: e.provenance == .estimated)
             }
         }
         for f in d.floors {
             for a in f.areas {
-                for loop in a.loops {
-                    let pts = simplify(loop.map { PlanVec($0.x, $0.y) })
+                let rawLoops = a.loops.map { simplify($0.map { PlanVec($0.x, $0.y) }) }.filter { $0.count >= 3 }
+                for pts in polygonsWithHoles(rawLoops) {
                     if let node = polygon(pts, map: { SCNVector3(Float($0.x), 0.016, Float($0.y)) },
                                           color: blue.withAlphaComponent(fillAlpha(a.provenance) * 0.9), order: 133) {
                         out.append(node)
@@ -59,7 +60,7 @@ enum Moisture3D {
             }
             for e in f.edges {
                 let pts = e.points.map { SCNVector3(Float($0.x), 0.02, Float($0.y)) }
-                out += band(pts, up: nil, width: e.provenance == .estimated ? 0.022 : 0.04, dashed: e.provenance == .estimated)
+                out += band(pts, faceNormal: nil, width: e.provenance == .estimated ? 0.022 : 0.04, dashed: e.provenance == .estimated)
             }
         }
         let hints = d.hints.map { h -> (SIMD3<Float>, String) in
@@ -72,6 +73,52 @@ enum Moisture3D {
         }
         for (q, _) in hints { out.append(hintNode(q)) }
         return (out, hints)
+    }
+
+    /// Combines outer wet loops with any nested dry-island hole loops via a zero-width bridge
+    /// so ear-clipping carves dry islands out instead of filling them solid blue.
+    static func polygonsWithHoles(_ loops: [[PlanVec]]) -> [[PlanVec]] {
+        guard loops.count > 1 else { return loops }
+        // Ensure positive winding for area / containment tests.
+        let ccw = loops.map { l -> [PlanVec] in PlanBuilder.signedArea(l) < 0 ? l.reversed() : l }
+        var depth = Array(repeating: 0, count: ccw.count)
+        var parent = Array(repeating: -1, count: ccw.count)
+        let areas = ccw.map { abs(PlanBuilder.signedArea($0)) }
+        for i in 0..<ccw.count {
+            let probe = ccw[i][0]
+            var bestParent = -1
+            for j in 0..<ccw.count where i != j && areas[j] > areas[i] {
+                if MoistGeom.inside(probe, ccw[j]) {
+                    depth[i] += 1
+                    if bestParent < 0 || areas[j] < areas[bestParent] { bestParent = j }
+                }
+            }
+            parent[i] = bestParent
+        }
+        var holesByOuter: [Int: [[PlanVec]]] = [:]
+        for i in 0..<ccw.count where depth[i] % 2 == 1 {
+            let p = parent[i]
+            if p >= 0 { holesByOuter[p, default: []].append(ccw[i].reversed()) } // clockwise hole
+        }
+        var out: [[PlanVec]] = []
+        for i in 0..<ccw.count where depth[i] % 2 == 0 {
+            var poly = ccw[i]
+            let holes = (holesByOuter[i] ?? []).sorted { ($0.map(\.x).max() ?? 0) > ($1.map(\.x).max() ?? 0) }
+            for hole in holes {
+                guard let hi = hole.indices.max(by: { hole[$0].x < hole[$1].x }) else { continue }
+                let hp = hole[hi]
+                guard let oi = poly.indices.min(by: { simd_distance_squared(poly[$0], hp) < simd_distance_squared(poly[$1], hp) }) else { continue }
+                var merged: [PlanVec] = []
+                merged.append(contentsOf: poly[0...oi])
+                for k in 0..<hole.count { merged.append(hole[(hi + k) % hole.count]) }
+                merged.append(hole[hi])
+                merged.append(poly[oi])
+                if oi + 1 < poly.count { merged.append(contentsOf: poly[(oi + 1)...]) }
+                poly = merged
+            }
+            out.append(poly)
+        }
+        return out
     }
 
     /// Fewer points for a smooth outline (ear clipping is quadratic).
@@ -96,9 +143,10 @@ enum Moisture3D {
         return node
     }
 
-    /// A line as a flat band: on a wall face (`up` = the face's vertical) or on the floor
-    /// (nil = lying flat). Solid, or dashed (0.06 m on, 0.05 m off) where estimated.
-    static func band(_ pts: [SCNVector3], up: SIMD3<Float>?, width: Float, dashed: Bool) -> [SCNNode] {
+    /// A line as a flat band: on a wall face (`faceNormal` = wall outward normal, so vertical and horizontal
+    /// segments alike have full width perpendicular to the segment in the wall plane) or on the floor
+    /// (`faceNormal == nil`, lying flat). Solid, or dashed (0.06 m on, 0.05 m off) where estimated.
+    static func band(_ pts: [SCNVector3], faceNormal: SIMD3<Float>?, width: Float, dashed: Bool) -> [SCNNode] {
         guard pts.count >= 2 else { return [] }
         var v: [SCNVector3] = [], idx: [Int32] = []
         var casing: [SCNVector3] = [], cidx: [Int32] = []
@@ -106,7 +154,12 @@ enum Moisture3D {
         func quad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ hw: Float, into vs: inout [SCNVector3], _ ids: inout [Int32]) {
             let d = b - a
             let off: SIMD3<Float>
-            if let u = up { off = u * hw } else {
+            if let fn = faceNormal {
+                let c = simd_cross(fn, d)
+                let cl = simd_length(c)
+                guard cl > 1e-6 else { return }
+                off = (c / cl) * hw
+            } else {
                 let l = simd_length(SIMD2(d.x, d.z))
                 guard l > 1e-6 else { return }
                 off = SIMD3(-d.z / l, 0, d.x / l) * hw

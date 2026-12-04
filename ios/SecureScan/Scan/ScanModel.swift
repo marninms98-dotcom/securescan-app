@@ -48,6 +48,8 @@ final class ScanModel: ObservableObject, CaptureEngine {
     weak var controller: (any ScanCaptureControlling)?
     /// Simulator screenshots only: no camera, nothing is deleted.
     let preview: Bool
+    /// False when scanning into an existing job from JobView so Cancel/Discard never wipes the job folder.
+    let deleteFolderOnDiscard: Bool
     private(set) lazy var hud = CaptureHUDModel(engine: self)
 
     private var rooms: [CapturedRoom] = []
@@ -63,9 +65,11 @@ final class ScanModel: ObservableObject, CaptureEngine {
     private let onDiscarded: () -> Void
     private var marksCache: (key: String, marks: [OverlayMark])?
 
-    init(job: JobMeta, preview: Bool = false, onFinished: @escaping (UUID) -> Void, onDiscarded: @escaping () -> Void) {
+    init(job: JobMeta, preview: Bool = false, deleteFolderOnDiscard: Bool = true,
+         onFinished: @escaping (UUID) -> Void, onDiscarded: @escaping () -> Void) {
         self.job = job
         self.preview = preview
+        self.deleteFolderOnDiscard = deleteFolderOnDiscard
         self.folder = JobFiles.folder(for: job.id)
         self.onFinished = onFinished
         self.onDiscarded = onDiscarded
@@ -206,6 +210,7 @@ final class ScanModel: ObservableObject, CaptureEngine {
     var world: CaptureWorld { controller?.liveWorld ?? .empty }
 
     func aimSample() -> AimSample? { ScanWorld.aimSample(controller?.arSession) }
+    func cameraPosition() -> WorldVec? { ScanWorld.cameraPosition(controller?.arSession) }
 
     func projector(viewport: CGSize) -> Projector? { ScanWorld.projector(controller?.arSession, viewport: viewport) }
     func camera3D(viewport: CGSize) -> Camera3D? { ScanWorld.camera3D(controller?.arSession, viewport: viewport) }
@@ -481,7 +486,11 @@ final class ScanModel: ObservableObject, CaptureEngine {
         discarded = true
         VoiceRecorder.shared.stop()
         controller?.shutdown()
-        try? JobFiles.delete(job.id)
+        if deleteFolderOnDiscard {
+            try? JobFiles.delete(job.id)
+        } else {
+            ScanOpenMarker.clear(folder)
+        }
         onDiscarded()
     }
 
@@ -524,7 +533,11 @@ final class ScanModel: ObservableObject, CaptureEngine {
         let jobID = job.id
         guard !rooms.isEmpty || !raw.isEmpty || JobFiles.hasAudio(folder) else {
             controller?.shutdown()
-            try? JobFiles.delete(jobID)
+            if deleteFolderOnDiscard {
+                try? JobFiles.delete(jobID)
+            } else {
+                ScanOpenMarker.clear(folder)
+            }
             onDiscarded()
             return
         }

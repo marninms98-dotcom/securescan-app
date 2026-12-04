@@ -41,6 +41,15 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private var recorder: AVAudioRecorder?
     private var conversions: [Task<Void, Never>] = []
     private var observers: [NSObjectProtocol] = []
+    private var starting = false
+
+    private static let deviceTagKey = "secureScanVoiceDeviceTag"
+    private static var deviceTag: String {
+        if let existing = UserDefaults.standard.string(forKey: deviceTagKey), !existing.isEmpty { return existing }
+        let tag = String(UUID().uuidString.prefix(4)).lowercased()
+        UserDefaults.standard.set(tag, forKey: deviceTagKey)
+        return tag
+    }
 
     override init() {
         super.init()
@@ -48,6 +57,9 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let raw = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue ?? 0
             MainActor.assumeIsolated { self?.handleInterruption(raw) }
+        })
+        observers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.ensureRunning() }
         })
     }
 
@@ -59,10 +71,14 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     @discardableResult
     func start(folder: JobFolder) async -> Bool {
         if isRecording { return self.folder == folder }
+        if starting { return false }
+        starting = true
+        defer { starting = false }
         guard await AVAudioApplication.requestRecordPermission() else {
             problem = "SecureScan isn't allowed to use the microphone. Turn it on in Settings › SecureScan › Microphone."
             return false
         }
+        guard !isRecording else { return self.folder == folder }
         self.folder = folder
         guard startSegment() else {
             self.folder = nil
@@ -95,9 +111,11 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
 
     /// Waits until every closed recording has been converted to .m4a.
     func waitForConversions() async {
-        let pending = conversions
-        conversions = []
-        for t in pending { await t.value }
+        while !conversions.isEmpty {
+            let pending = conversions
+            for t in pending { await t.value }
+            conversions.removeFirst(min(pending.count, conversions.count))
+        }
     }
 
     // MARK: Files
@@ -105,18 +123,22 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private func startSegment() -> Bool {
         guard let folder else { return false }
         let session = AVAudioSession.sharedInstance()
+        var chosen = ""
+        var wavURL: URL?
         do {
-            try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker])
+            try session.setCategory(.playAndRecord, mode: .default,
+                                    options: [.mixWithOthers, .defaultToSpeaker, .allowBluetooth])
             try session.setActive(true)
             try FileManager.default.createDirectory(at: folder.audioDir, withIntermediateDirectories: true)
-            var chosen = ""
             JobFiles.updateVoice(folder) { list in
-                chosen = VoiceIndex.nextFile(existing: list, filesOnDisk: JobFiles.audioFiles(folder))
+                chosen = VoiceIndex.nextFile(existing: list, filesOnDisk: JobFiles.audioFiles(folder),
+                                             deviceTag: Self.deviceTag)
                 list.append(VoiceRecording(file: chosen, startedAt: ISOTime.string(Date(), fractional: true),
                                            duration: nil, state: "recording", error: nil, noteCount: nil))
             }
             let entry = VoiceRecording(file: chosen, startedAt: "", duration: nil, state: "recording")
             let url = folder.url.appendingPathComponent(entry.wavFile)
+            wavURL = url
             let settings: [String: Any] = [
                 AVFormatIDKey: Int(kAudioFormatLinearPCM),
                 AVSampleRateKey: 16_000.0,
@@ -144,6 +166,10 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
             activeFile = chosen
             return true
         } catch {
+            if !chosen.isEmpty {
+                JobFiles.updateVoice(folder) { list in list.removeAll { $0.file == chosen } }
+            }
+            if let wavURL { try? FileManager.default.removeItem(at: wavURL) }
             problem = "Couldn't start recording: \(error.localizedDescription)"
             return false
         }
@@ -173,7 +199,12 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         guard isRecording, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began: closeSegment()
-        case .ended: ensureRunning()
+        case .ended:
+            // Brief retry delay helps when iOS takes ~300 ms to hand back the audio session post-call.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                self?.ensureRunning()
+            }
         @unknown default: break
         }
     }
@@ -184,8 +215,9 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         let id = ObjectIdentifier(recorder)
         Task { @MainActor [weak self] in
             guard let self, let r = self.recorder, ObjectIdentifier(r) == id else { return }
-            // Stopped by the system, not by us: close it; ensureRunning restarts.
+            // Stopped by the system, not by us: close this segment and immediately resume recording.
             self.closeSegment()
+            self.ensureRunning()
         }
     }
 

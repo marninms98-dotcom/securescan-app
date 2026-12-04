@@ -366,7 +366,7 @@ enum PlanBuilder {
         let transform = PlanTransform(angle: -phi, offset: offset)
         g.transform = transform
 
-        // 7. Final walls.
+        // 7. Final walls (keep each room's inner wall faces intact so room loops stay closed).
         g.walls = walls.enumerated().map { i, w in
             PlanWall(id: "w\(i + 1)", a: w.a + offset, b: w.b + offset, height: w.height, roomIndex: w.roomIndex)
         }
@@ -381,7 +381,7 @@ enum PlanBuilder {
                                     area: abs(signedArea(poly))))
         }
 
-        // 9. Openings, attached to walls.
+        // 9. Openings, attached to walls (deduplicating overlapping openings on the same wall).
         var oi = 0
         for (ri, room) in rooms.enumerated() {
             let groups: [([PBSurface], String)] = [(room.doors, "door"), (room.windows, "window"), (room.openings, "opening")]
@@ -406,8 +406,23 @@ enum PlanBuilder {
                     let base = roomFloorY[ri] ?? globalFloorY ?? bottom
                     var sill = type == "door" ? 0 : max(0, bottom - base)
                     if sill < 0.03 { sill = 0 }
-                    oi += 1
                     let wallId: String? = wallIndex.map { g.walls[$0].id }
+                    // Skip duplicate opening already captured from the adjacent room on the same merged wall.
+                    if let wid = wallId, let wi = wallIndex {
+                        let w = g.walls[wi]
+                        let t0 = min(projectParam(a, w.a, w.b), projectParam(b, w.a, w.b))
+                        let t1 = max(projectParam(a, w.a, w.b), projectParam(b, w.a, w.b))
+                        let dup = g.openings.contains { ex in
+                            guard ex.wallId == wid, ex.type == type else { return false }
+                            let e0 = min(projectParam(ex.a, w.a, w.b), projectParam(ex.b, w.a, w.b))
+                            let e1 = max(projectParam(ex.a, w.a, w.b), projectParam(ex.b, w.a, w.b))
+                            let ov = min(t1, e1) - max(t0, e0)
+                            let minSpan = min(t1 - t0, e1 - e0)
+                            return minSpan > 0 && ov > minSpan * 0.5
+                        }
+                        if dup { continue }
+                    }
+                    oi += 1
                     g.openings.append(PlanOpening(id: "o\(oi)", type: type, wallId: wallId,
                                                   a: a, b: b, height: h, sill: sill))
                 }

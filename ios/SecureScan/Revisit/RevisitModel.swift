@@ -165,9 +165,9 @@ final class RevisitModel: ObservableObject, CaptureEngine {
 
     // MARK: AR session lifecycle (called by the controller)
 
-    func arStarted() {
+    func arStarted(loadedWorldMap: Bool = true) {
         if start == .corners { startCorners(); return }
-        if hasWorldMap, savedFrame != nil {
+        if hasWorldMap, loadedWorldMap, savedFrame != nil {
             phase = .relocalizing
             relocaliseDeadline = Date().addingTimeInterval(10)
             Task { [weak self] in
@@ -469,27 +469,35 @@ final class RevisitModel: ObservableObject, CaptureEngine {
 
     // MARK: CaptureEngine - the moisture model's corrections (docs/MOISTURE.md)
 
-    /// The plan's earlier corrections, in this session's world (wall ones are along / up their wall).
+    private let sessionTweakPrefix = "adj-\(String(UUID().uuidString.prefix(4)).lowercased())-"
+
+    /// The plan's earlier corrections (including earlier visits' scrubs), in this session's world.
     func savedModelTweaks() -> [MoistTweak] {
         guard let a = alignment else { return [] }
         let model = (plan["markup"] as? [String: Any])?["moistureModel"] as? [String: Any]
-        return (model?["tweaks"] as? [[String: Any]] ?? []).compactMap(MoisturePlan.tweak).filter { !$0.id.hasPrefix("adj-") }.map { t in
-            var t = t
-            if t.wallId == nil || t.kind == .barrier || t.kind == .floorOutline {
-                t.points = t.points.map { let w = a.world(PlanVec($0.x, $0.y), y: 0); return MoistVec(w.x, w.z) }
+        return (model?["tweaks"] as? [[String: Any]] ?? []).compactMap(MoisturePlan.tweak)
+            .filter { !$0.id.hasPrefix(sessionTweakPrefix) }
+            .map { t in
+                var t = t
+                if t.wallId == nil || t.kind == .barrier || t.kind == .floorOutline {
+                    t.points = t.points.map { let w = a.world(PlanVec($0.x, $0.y), y: 0); return MoistVec(w.x, w.z) }
+                }
+                return t
             }
-            return t
-        }
     }
 
-    /// This visit's corrections onto plan.json's markup.moistureModel.tweaks.
+    /// This visit's corrections onto plan.json's markup.moistureModel.tweaks (keeping earlier visits' tweaks intact).
     func modelTweaksChanged(_ tweaks: [LiveTweak]) {
         guard let a = alignment else { return }
         let ws = walls.map { WorldWall(id: $0.id, a: $0.a, b: $0.b, height: $0.height) }
         var markup = plan["markup"] as? [String: Any] ?? [:]
         var model = markup["moistureModel"] as? [String: Any] ?? ["version": MoisturePlan.version]
-        var list = (model["tweaks"] as? [[String: Any]] ?? []).filter { !(($0["id"] as? String) ?? "").hasPrefix("adj-") }
-        list += tweaks.compactMap { $0.tweak(walls: ws, toPlan: { a.point(WorldVec($0.x, 0, $0.y)) }) }.map(MoisturePlan.json)
+        var list = (model["tweaks"] as? [[String: Any]] ?? []).filter { !(($0["id"] as? String) ?? "").hasPrefix(sessionTweakPrefix) }
+        list += tweaks.compactMap { live -> [String: Any]? in
+            guard var t = live.tweak(walls: ws, toPlan: { a.point(WorldVec($0.x, 0, $0.y)) }) else { return nil }
+            t.id = sessionTweakPrefix + live.id
+            return MoisturePlan.json(t)
+        }
         model["tweaks"] = list
         markup["moistureModel"] = model
         plan["markup"] = markup
@@ -510,7 +518,7 @@ final class RevisitModel: ObservableObject, CaptureEngine {
         }
         var w = CaptureWorld(floorY: floorY, walls: ws, rooms: rs)
         // Openings and objects from the saved plan, for marking by component (docs/MARKING.md).
-        let fy = floorY ?? 0
+        let fy = floorY
         for o in plan["openings"] as? [[String: Any]] ?? [] {
             guard let id = o["id"] as? String, let wid = o["wallId"] as? String, let pw = walls.first(where: { $0.id == wid }),
                   let pa = Revisit.point(o["a"]), let pb = Revisit.point(o["b"]) else { continue }
@@ -534,6 +542,8 @@ final class RevisitModel: ObservableObject, CaptureEngine {
         return w
     }
 
+    func cameraPosition() -> WorldVec? { controller?.cameraPosition() }
+
     func aimSample() -> AimSample? {
         lastSample = controller?.aimSample()
         return lastSample
@@ -544,15 +554,21 @@ final class RevisitModel: ObservableObject, CaptureEngine {
 
     func overlayMarks() -> [OverlayMark] {
         guard phase == .measuring, let a = alignment else { return [] }
-        if let m = marksCache { return m }
-        var m = purpose == .scope
-            ? OverlayBuild.marks(scope: scopeItems, walls: walls, alignment: a, floorY: floorY)
-            : OverlayBuild.marks(markers, walls: walls, alignment: a, floorY: floorY, removalTags: ScopeList.refs(plan: plan))
-        if !isLaterVisit { for i in m.indices { m[i].faded = false } }
-        marksCache = m
-        return m.map { mk in
+        let base: [OverlayMark]
+        if let cached = marksCache {
+            base = cached
+        } else {
+            var m = purpose == .scope
+                ? OverlayBuild.marks(scope: scopeItems, walls: walls, alignment: a, floorY: floorY)
+                : OverlayBuild.marks(markers, walls: walls, alignment: a, floorY: floorY, removalTags: ScopeList.refs(plan: plan))
+            if !isLaterVisit { for i in m.indices { m[i].faded = false } }
+            marksCache = m
+            base = m
+        }
+        let targetID = target?.id
+        return base.map { mk in
             var x = mk
-            x.selected = x.id == target?.id
+            x.selected = x.id == targetID
             return x
         }
     }
@@ -564,6 +580,11 @@ final class RevisitModel: ObservableObject, CaptureEngine {
 
     // MARK: CaptureEngine - saving
 
+    private func wallSide(for s: CaptureShot) -> String? {
+        guard let h = s.hit, let w = WallSide.wall(at: h, world: world, within: 0.25) else { return nil }
+        return WallSide.side(of: PlanVec(s.camera.x, s.camera.z), wall: w)
+    }
+
     func save(_ d: CaptureDraft) async -> Result<SavedCapture, PlainWords.Problem> {
         guard let a = alignment, phase == .measuring else { return .failure(PlainWords.problem("not aligned")) }
         switch d {
@@ -572,11 +593,13 @@ final class RevisitModel: ObservableObject, CaptureEngine {
             var pb = Self.pb(s, kind: "reading", material: material)
             pb.value = value
             pb.reference = reference
+            if material != "floor" { pb.side = wallSide(for: s) }
             return await add(pb, shot: s, alignment: a, kind: "reading",
                              title: { [weak self] in "R\(self?.lastNumber("reading") ?? 0) · \(CaptureCopy.number(value))%" },
                              detail: CaptureCopy.materialName(material))
         case .photo(let s, let caption):
-            let pb = Self.pb(s, kind: "photo", material: "wall", note: caption)
+            var pb = Self.pb(s, kind: "photo", material: "wall", note: caption)
+            pb.side = wallSide(for: s)
             return await add(pb, shot: s, alignment: a, kind: "photo", title: { [weak self] in "P\(self?.lastNumber("photo") ?? 0)" }, detail: caption)
         case .source(let s, let cause, let note, let confirmed, let inside):
             let label = note.trimmingCharacters(in: .whitespaces).isEmpty ? cause : "\(cause) — \(note)"
@@ -606,7 +629,9 @@ final class RevisitModel: ObservableObject, CaptureEngine {
             items = m.shots.enumerated().map { i, s in
                 var shot = s
                 if i > 0 { shot.id = CaptureIDs.new("rv-") }
-                return Self.pb(shot, kind: "boundary", material: "wall")
+                var pb = Self.pb(shot, kind: "boundary", material: "wall")
+                pb.side = wallSide(for: shot)
+                return pb
             }
         case .wetFloor:
             var pb = Self.pb(first, kind: "affected", material: "floor", note: "Wet area")
@@ -621,9 +646,10 @@ final class RevisitModel: ObservableObject, CaptureEngine {
             pb.heightMm = 0
             items = [pb]
         case .skirting, .wallLining, .cabinetry:
-            var pb = Self.pb(first, kind: "removal", material: m.meaning.removalItem ?? "other")
+            var pb = Self.pb(first, kind: "removal", material: m.meaning.removalItem ?? "other", note: m.note)
             if let e = m.shots.last, m.shots.count >= 2 { pb.end = Self.pose(e) }
             pb.heightMm = Double(m.heightMm)
+            pb.side = wallSide(for: first)
             items = [pb]
         }
         let photo = await Self.dataURL(first.photo)
@@ -713,7 +739,18 @@ final class RevisitModel: ObservableObject, CaptureEngine {
 
     private func revertStatus(_ doc: [String: Any], kind: String, id: String) -> [String: Any] {
         switch kind {
-        case "done": return MarkupEdit.update(doc, id: id, set: ["status": "proposed", "doneVisit": NSNull()]) ?? doc
+        case "done":
+            var out = MarkupEdit.update(doc, id: id, set: ["status": "proposed", "doneVisit": NSNull()]) ?? doc
+            if var markup = out["markup"] as? [String: Any],
+               var rems = markup["removals"] as? [[String: Any]],
+               let idx = rems.firstIndex(where: { ($0["id"] as? String) == id }),
+               var photos = rems[idx]["photos"] as? [[String: Any]] {
+                photos.removeAll { ($0["visit"] as? String) == visit && ($0["stage"] as? String) == "after" }
+                rems[idx]["photos"] = photos
+                markup["removals"] = rems
+                out["markup"] = markup
+            }
+            return out
         case "removed": return MarkupEdit.update(doc, id: id, set: ["removed": NSNull(), "removedAt": NSNull()]) ?? doc
         case "placed": return MarkupEdit.update(doc, id: id, set: ["status": "planned"]) ?? doc
         default: return doc
@@ -721,12 +758,34 @@ final class RevisitModel: ObservableObject, CaptureEngine {
     }
 
     func edit(id: String, _ e: ItemEdit) {
-        let set: [String: Any]
+        let now = PlanDocument.iso(Date())
+        var updatedPlan: [String: Any]?
         switch e {
-        case .reading(let v, let m): set = ["value": v, "material": m]
-        case .caption(let t): set = ["note": t]
+        case .reading(let v, let m):
+            var doc = plan
+            if var markup = doc["markup"] as? [String: Any],
+               var readings = markup["readings"] as? [[String: Any]],
+               let idx = readings.firstIndex(where: { ($0["id"] as? String) == id }) {
+                readings[idx]["value"] = v
+                readings[idx]["material"] = m
+                readings[idx]["updated"] = now
+                if var hist = readings[idx]["history"] as? [[String: Any]], !hist.isEmpty {
+                    hist[hist.count - 1]["value"] = v
+                    readings[idx]["history"] = hist
+                }
+                markup["readings"] = readings
+                doc["markup"] = markup
+                updatedPlan = doc
+            }
+        case .caption(let t):
+            let markup = (plan["markup"] as? [String: Any]) ?? [:]
+            let isLabelKey = ["sources", "equipment", "affected"].contains { key in
+                (markup[key] as? [[String: Any]] ?? []).contains { ($0["id"] as? String) == id }
+            }
+            let set: [String: Any] = isLabelKey ? ["label": t, "updated": now] : ["note": t, "updated": now]
+            updatedPlan = MarkupEdit.update(plan, id: id, set: set)
         }
-        guard let d = MarkupEdit.update(plan, id: id, set: set) else { return }
+        guard let d = updatedPlan else { return }
         plan = d
         if savePlan() { logEvent(["type": "edited", "id": id]); refreshMarkers() }
     }
@@ -745,7 +804,7 @@ final class RevisitModel: ObservableObject, CaptureEngine {
 
     func setAirflow(id: String, direction: WorldVec) -> Bool {
         guard let a = alignment, let angle = Airflow.planAngle(forward: direction, transform: a),
-              let d = MarkupEdit.update(plan, id: id, set: ["dir": PlanDocument.r4(angle)]) else { return false }
+              let d = MarkupEdit.update(plan, id: id, set: ["dir": PlanDocument.r4(angle), "updated": PlanDocument.iso(Date())]) else { return false }
         plan = d
         guard savePlan() else { return false }
         logEvent(["type": "airflow", "id": id, "dir": angle])
@@ -811,10 +870,31 @@ final class RevisitModel: ObservableObject, CaptureEngine {
 
     private func saveRemeasure(_ id: String, shot: CaptureShot, value: Double) async -> Result<SavedCapture, PlainWords.Problem> {
         remeasureFor = nil
-        let photo = await Self.dataURL(shot.photo)
-        guard let out = Revisit.recordMeasurement(plan: plan, readingId: id, visit: visit, value: value,
+        let captured = await shot.photo?.value
+        let photo = captured?.preview.map { "data:image/jpeg;base64,\($0.base64EncodedString())" }
+        var writtenRel: String?
+        if let captured {
+            let fileID = "\(id)-\(visit)"
+            if PhotoFiles.write(captured, id: fileID, folder: folder) != nil {
+                writtenRel = "photos/\(fileID).jpg"
+            }
+        }
+        guard var out = Revisit.recordMeasurement(plan: plan, readingId: id, visit: visit, value: value,
                                                   takenAt: shot.takenAt, photo: photo, note: nil) else {
             return .failure(PlainWords.Problem(sentence: "That point is no longer on the plan", fix: "Add a new reading"))
+        }
+        if let writtenRel,
+           var markup = out["markup"] as? [String: Any],
+           var readings = markup["readings"] as? [[String: Any]],
+           let idx = readings.firstIndex(where: { ($0["id"] as? String) == id }) {
+            readings[idx]["photoFile"] = writtenRel
+            if var hist = readings[idx]["history"] as? [[String: Any]],
+               let hIdx = hist.firstIndex(where: { ($0["visit"] as? String) == visit }) {
+                hist[hIdx]["photoFile"] = writtenRel
+                readings[idx]["history"] = hist
+            }
+            markup["readings"] = readings
+            out["markup"] = markup
         }
         let before = marker(id)
         plan = out
@@ -833,15 +913,33 @@ final class RevisitModel: ObservableObject, CaptureEngine {
         let cam = a.point(s.camera)
         let visit = self.visit
         Task {
-            let photo = await Self.dataURL(s.photo)
-            guard let out = Revisit.markRemovalDone(plan: plan, id: id, visit: visit, photo: photo, takenAt: s.takenAt, cam: cam) else { return }
+            let captured = await s.photo?.value
+            let photo = captured?.preview.map { "data:image/jpeg;base64,\($0.base64EncodedString())" }
+            var writtenRel: String?
+            if let captured {
+                let fileID = "\(id)-\(visit)-after"
+                if PhotoFiles.write(captured, id: fileID, folder: folder) != nil {
+                    writtenRel = "photos/\(fileID).jpg"
+                }
+            }
+            guard var out = Revisit.markRemovalDone(plan: plan, id: id, visit: visit, photo: photo, takenAt: s.takenAt, cam: cam) else { return }
+            if let writtenRel,
+               var markup = out["markup"] as? [String: Any],
+               var rems = markup["removals"] as? [[String: Any]],
+               let idx = rems.firstIndex(where: { ($0["id"] as? String) == id }),
+               var photos = rems[idx]["photos"] as? [[String: Any]], !photos.isEmpty {
+                photos[photos.count - 1]["photoFile"] = writtenRel
+                rems[idx]["photos"] = photos
+                markup["removals"] = rems
+                out["markup"] = markup
+            }
             plan = out
             if savePlan() {
                 logEvent(["type": "removalDone", "id": id, "visit": visit, "at": s.takenAt])
                 refreshMarkers()
                 hud.statusSaved(CaptureStack.Entry(id: "status:done:\(id)", ids: ["status:done:\(id)"], kind: "done",
                                                    title: "\(title.replacingOccurrences(of: "Remove ", with: "").capitalized) done", detail: "After photo kept", hasPhoto: photo != nil),
-                                thumb: await s.photo?.value?.thumb)
+                                thumb: captured?.thumb)
             }
         }
     }

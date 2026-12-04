@@ -46,8 +46,8 @@ targets:
         UIRequiredDeviceCapabilities:
           - arm64
         NSCameraUsageDescription: SecureScan uses the camera to scan rooms with LiDAR and to photograph moisture readings.
-        NSMicrophoneUsageDescription: SecureScan records your spoken site notes (audio only, no video) and saves them with the job.
-        NSSpeechRecognitionUsageDescription: SecureScan turns your voice notes into text on this iPhone. The audio is not sent anywhere.
+        NSMicrophoneUsageDescription: SecureScan records your spoken site notes (audio only, no video) and saves them with the job (and syncs them to SecureSuite when signed in).
+        NSSpeechRecognitionUsageDescription: SecureScan transcribes your voice notes on this iPhone. Saved audio recordings and notes sync to your company's SecureSuite account when signed in.
         # Keeps a voice note recording when the screen locks.
         UIBackgroundModes:
           - audio

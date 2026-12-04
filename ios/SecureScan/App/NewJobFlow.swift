@@ -128,8 +128,10 @@ struct NewJobFlow: View {
                 }
             }
             .onReceive(location.$suggestedAddress) { suggestion in
-                // The user asked for it: fill in the address (still editable).
-                if let s = suggestion { address = s }
+                // Only fill if the user hasn't typed an address while waiting for GPS.
+                if let s = suggestion, address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    address = s
+                }
             }
             .alert("Can't start", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
                 Button("OK") { errorText = nil }

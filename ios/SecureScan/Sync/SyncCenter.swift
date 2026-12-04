@@ -57,6 +57,7 @@ final class SyncCenter: ObservableObject {
 
     static let skippedKey = "secureSuiteSkippedSignIn"
     private static let orgKey = "secureSuiteOrgID"
+    private static let userRoleKey = "secureSuiteUserRoleKey"
 
     private var started = false
     private var openJobs: [UUID: Int] = [:]
@@ -230,11 +231,17 @@ final class SyncCenter: ObservableObject {
         guard let client else { return }
         do {
             let p = try await SyncEngine.shared.profile(client: client)
-            // Another organisation: what this phone knew about the old one no longer applies.
-            let old = UserDefaults.standard.string(forKey: Self.orgKey)
+            // Another organisation, user, or role (e.g. Admin <-> Trade on a shared phone):
+            // reset per-job sync cache so RLS-scoped rows aren't misclassified as removed.
+            let oldOrg = UserDefaults.standard.string(forKey: Self.orgKey)
+            let identityKey = "\(p.orgID)|\(p.userID.lowercased())|\(p.role.lowercased())"
+            let oldIdentity = UserDefaults.standard.string(forKey: Self.userRoleKey)
             if !p.orgID.isEmpty {
-                if let old, old != p.orgID { SyncStateStore.removeAll() }
+                if (oldOrg != nil && oldOrg != p.orgID) || (oldIdentity != nil && oldIdentity != identityKey) {
+                    SyncStateStore.removeAll()
+                }
                 UserDefaults.standard.set(p.orgID, forKey: Self.orgKey)
+                UserDefaults.standard.set(identityKey, forKey: Self.userRoleKey)
             }
             profile = p
             SyncProfileStore.save(p)
@@ -315,7 +322,12 @@ final class SyncCenter: ObservableObject {
         if fake != nil { try? await Task.sleep(nanoseconds: 300_000_000); return FakeCloud.secureSuiteJobs }
         #endif
         guard let client else { throw SyncError.notConfigured }
-        return try await SyncEngine.shared.recentSecureSuiteJobs(client: client)
+        do {
+            return try await SyncEngine.shared.recentSecureSuiteJobs(client: client)
+        } catch {
+            if SyncError.wrap(error) == .notSignedIn { signedOut() }
+            throw error
+        }
     }
 
     func searchSecureSuiteJobs(_ query: String) async throws -> [SecureSuiteJob] {
@@ -323,26 +335,38 @@ final class SyncCenter: ObservableObject {
         if fake != nil { return FakeCloud.secureSuiteJobs.filter { JobPickerFilter.matches(query, job: $0) } }
         #endif
         guard let client else { throw SyncError.notConfigured }
-        return try await SyncEngine.shared.searchSecureSuiteJobs(query, client: client)
+        do {
+            return try await SyncEngine.shared.searchSecureSuiteJobs(query, client: client)
+        } catch {
+            if SyncError.wrap(error) == .notSignedIn { signedOut() }
+            throw error
+        }
     }
 
     /// Loads the price-free Scope of Works + client contact for a linked SecureSuite job.
     func fetchJobScope(jobID: String) async -> SecureSuiteJobScope? {
         guard let client, signedIn else { return nil }
-        return try? await SyncEngine.shared.fetchJobScope(jobID: jobID, client: client)
+        do {
+            return try await SyncEngine.shared.fetchJobScope(jobID: jobID, client: client)
+        } catch {
+            if SyncError.wrap(error) == .notSignedIn { signedOut() }
+            return nil
+        }
     }
 
-    /// Stamps `submittedAt` on `plan.json` and kicks an immediate upload to SecureSuite.
+    /// Stamps `submittedAt` on `plan.json` (serialized on MoistureJob.planIO) and kicks an immediate upload to SecureSuite.
     func submitJobToOffice(_ id: UUID) {
-        let folder = JobFiles.folder(for: id)
-        if let data = try? Data(contentsOf: folder.planURL),
-           var plan = SyncJSON.object(data) {
-            let now = PlanDocument.iso(Date())
-            plan["submittedAt"] = now
-            plan["updatedAt"] = now
-            try? PlanDocument.data(plan).write(to: folder.planURL, options: .atomic)
+        let url = JobFiles.folder(for: id).planURL
+        MoistureJob.planIO.async {
+            if let data = try? Data(contentsOf: url),
+               var plan = SyncJSON.object(data) {
+                let now = PlanDocument.iso(Date())
+                plan["submittedAt"] = now
+                plan["updatedAt"] = now
+                try? PlanDocument.data(plan).write(to: url, options: .atomic)
+            }
+            Task { @MainActor in SyncCenter.shared.retryNow(id) }
         }
-        retryNow(id)
     }
 
     // MARK: Cloud jobs
@@ -407,29 +431,30 @@ final class SyncCenter: ObservableObject {
         lastPass = now
         forceRemote = false
         soon = soon.filter { $0.value > now }
-        let open = Set(openJobs.keys)
         let waiting = nextTry.filter { $0.value > now }
         pass = Task {
-            await passBody(client: client, remote: remote, open: open, waiting: waiting)
+            await passBody(client: client, remote: remote, waiting: waiting)
             pass = nil
             endBackgroundTask()
         }
     }
 
-    private func passBody(client: SupabaseClient, remote: Bool, open: Set<UUID>, waiting: [UUID: Date]) async {
+    private func passBody(client: SupabaseClient, remote: Bool, waiting: [UUID: Date]) async {
         var revisions: [UUID: Int] = [:]
+        var remoteListComplete = false
         if remote {
             do {
-                let rows = try await SyncEngine.shared.cloudJobs(client: client)
+                let fetched = try await SyncEngine.shared.cloudJobs(client: client)
                 lastRemote = Date()
-                cloudJobs = rows.compactMap(CloudScanJob.init(row:))
-                for r in rows { if let id = r.uuid { revisions[id] = r.revision } }
+                remoteListComplete = fetched.complete
+                cloudJobs = fetched.rows.compactMap(CloudScanJob.init(row:))
+                for r in fetched.rows { if let id = r.uuid { revisions[id] = r.revision } }
             } catch {
                 switch SyncError.wrap(error) {
                 case .notSignedIn: signedOut(); return
-                case .offline: online = false; return
                 case .cancelled: return
-                default: break   // the per-job syncs below still run and show their own reason
+                case .offline: return   // online is owned strictly by NWPathMonitor; next tick retries when reachable
+                default: break          // the per-job syncs below still run and show their own reason
                 }
             }
         }
@@ -441,7 +466,9 @@ final class SyncCenter: ObservableObject {
         for id in ids {
             if Task.isCancelled { break }
             if waiting[id] != nil { continue }
-            let needs = await SyncEngine.shared.needsSync(id, remoteRevision: revisions[id], remoteKnown: remoteKnown)
+            // Only treat a missing revision as remoteKnown if the paginated fetch covered the whole org.
+            let knownForJob = remoteKnown && (remoteListComplete || revisions[id] != nil)
+            let needs = await SyncEngine.shared.needsSync(id, remoteRevision: revisions[id], remoteKnown: knownForJob)
             if !needs {
                 if statuses[id] == nil || statuses[id] == .pending || statuses[id] == .offline {
                     let s = SyncStateStore.load(id)
@@ -451,7 +478,9 @@ final class SyncCenter: ObservableObject {
             }
             statuses[id] = .syncing(nil)
             do {
-                let outcome = try await SyncEngine.shared.sync(id, client: client, jobOpen: open.contains(id)) { text in
+                let outcome = try await SyncEngine.shared.sync(id, client: client, isJobOpen: {
+                    await MainActor.run { (SyncCenter.shared.openJobs[id] ?? 0) > 0 }
+                }) { text in
                     Task { @MainActor in
                         if case .syncing = SyncCenter.shared.statuses[id] { SyncCenter.shared.statuses[id] = .syncing(text) }
                     }
@@ -467,16 +496,18 @@ final class SyncCenter: ObservableObject {
             } catch {
                 let e = SyncError.wrap(error)
                 switch e {
-                case .offline:
-                    online = false
-                    statuses[id] = .offline
-                    return
                 case .notSignedIn:
                     signedOut()
                     return
                 case .cancelled:
                     statuses[id] = .pending
                     return
+                case .offline:
+                    // Do not latch `online = false` (owned by NWPathMonitor): back off & retry automatically.
+                    let n = (attempts[id] ?? 0) + 1
+                    attempts[id] = n
+                    nextTry[id] = Date().addingTimeInterval(SyncBackoff.delay(attempt: n) * Double.random(in: 0.85...1.15))
+                    statuses[id] = online ? .error(SyncWords.sync(e)) : .offline
                 default:
                     let n = (attempts[id] ?? 0) + 1
                     attempts[id] = n

@@ -1,6 +1,7 @@
 private-fixtures/
 reference/
 web/test/out/
+web/node_modules/
 .DS_Store
 xcuserdata/
 ios/*.log

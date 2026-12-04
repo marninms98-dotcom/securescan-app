@@ -36,23 +36,41 @@ enum HTMLPDFError: LocalizedError {
 final class HTMLPDFRenderer: NSObject, WKNavigationDelegate {
     private var webView: WKWebView?
     private var completion: ((Result<Data, Error>) -> Void)?
+    private var timeoutWork: DispatchWorkItem?
 
     /// `host` is any on-screen view; the web view is attached to it off-screen
     /// because WebKit may not lay out pages for a view outside a window.
     func render(html: String, host: UIView, completion: @escaping (Result<Data, Error>) -> Void) {
+        cancel()
         self.completion = completion
         let wv = WKWebView(frame: CGRect(x: -2000, y: 0, width: A4PageRenderer.paper.width, height: A4PageRenderer.paper.height))
         wv.navigationDelegate = self
         wv.isUserInteractionEnabled = false
         host.addSubview(wv)
         webView = wv
+        let timer = DispatchWorkItem { [weak self] in
+            self?.finish(.failure(HTMLPDFError.loadFailed("timed out")))
+        }
+        timeoutWork = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: timer)
         wv.loadHTMLString(html, baseURL: nil)
+    }
+
+    func cancel() {
+        timeoutWork?.cancel()
+        timeoutWork = nil
+        webView?.stopLoading()
+        webView?.removeFromSuperview()
+        webView?.navigationDelegate = nil
+        webView = nil
+        completion = nil
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         let waitForImages = """
         await Promise.all(Array.from(document.images).map(function (img) {
-            return img.complete ? null : new Promise(function (r) { img.onload = r; img.onerror = r; });
+            var p = img.decode ? img.decode().catch(function () {}) : (img.complete ? Promise.resolve() : new Promise(function (r) { img.onload = r; img.onerror = r; }));
+            return Promise.race([p, new Promise(function (r) { setTimeout(r, 4000); })]);
         }));
         await new Promise(function (r) { setTimeout(r, 150); });
         return true;
@@ -67,6 +85,10 @@ final class HTMLPDFRenderer: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         finish(.failure(HTMLPDFError.loadFailed(error.localizedDescription)))
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        finish(.failure(HTMLPDFError.loadFailed("renderer stopped")))
     }
 
     private func makePDF() {
@@ -86,6 +108,8 @@ final class HTMLPDFRenderer: NSObject, WKNavigationDelegate {
     }
 
     private func finish(_ result: Result<Data, Error>) {
+        timeoutWork?.cancel()
+        timeoutWork = nil
         webView?.removeFromSuperview()
         webView?.navigationDelegate = nil
         webView = nil

@@ -527,7 +527,8 @@ enum MoistModel {
         var readingCells: [(ci: Int, cell: Int)] = []
         for (ci, c) in cons.enumerated() where !c.isScoper {
             guard let cell = c.loc.cell(in: g) else { continue }
-            lo[cell] = max(lo[cell], c.lo); hi[cell] = min(hi[cell], max(c.hi, lo[cell]))
+            lo[cell] = max(lo[cell], c.lo)
+            hi[cell] = max(lo[cell], min(hi[cell], c.hi))
             readingCells.append((ci, cell))
             seeds.append(cell)
         }
@@ -556,6 +557,11 @@ enum MoistModel {
                 w[i] += f * (target - w[i])
                 if prov[i] != .scoper { prov[i] = .measured }
             }
+        }
+        // Re-assert each reading / boundary mark's own cell so nearby pulls never contradict it.
+        for (_, cell) in readingCells {
+            w[cell] = min(max(w[cell], lo[cell]), hi[cell])
+            if prov[cell] != .scoper { prov[cell] = .measured }
         }
         // Scoper's marks always win.
         for i in scoperCells { w[i] = min(max(w[i], lo[i]), hi[i]) }

@@ -69,4 +69,33 @@ final class ManualFloorPlanTests: XCTestCase {
         let report = updatedMarkup?["report"] as? [String: Any]
         XCTAssertEqual(report?["approximate"] as? Bool, true)
     }
+
+    func testOriginShiftPreservesMarkupCoordinatesWhenAddingWestRoom() {
+        let laundry = ManualRoomSpec(id: "r1", name: "Laundry", widthM: 3.0, lengthM: 2.0, xM: 0, yM: 0)
+        let first = ManualFloorPlan.buildDocument(
+            existing: nil, id: "job-shift", address: "5 Test St", jobRef: "REF-1",
+            createdAt: Date(timeIntervalSince1970: 1000), now: Date(timeIntervalSince1970: 1000), rooms: [laundry]
+        )
+        var doc = first.doc
+        var markup = (doc["markup"] as? [String: Any]) ?? [:]
+        markup["readings"] = [["id": "m1", "kind": "reading", "value": 40.0, "pos": [1.5, 1.0]]]
+        markup["affected"] = [["id": "a1", "polygon": [[0.5, 0.5], [2.5, 0.5], [2.5, 1.5], [0.5, 1.5]]]]
+        doc["markup"] = markup
+
+        // Attach a 2.0 m wide Hallway to the WEST of Laundry (xM = -2.0 -> shifts all coordinates by +2.0 in X).
+        let westOrigin = ManualFloorPlan.attachedOrigin(to: laundry, edge: .west, width: 2.0, length: 2.0)
+        let hallway = ManualRoomSpec(id: "r2", name: "Hallway", widthM: 2.0, lengthM: 2.0, xM: westOrigin.x, yM: westOrigin.y)
+        let updated = ManualFloorPlan.buildDocument(
+            existing: doc, id: "job-shift", address: "5 Test St", jobRef: "REF-1",
+            createdAt: Date(timeIntervalSince1970: 1000), now: Date(timeIntervalSince1970: 2000), rooms: [laundry, hallway]
+        )
+
+        let updatedMarkup = updated.doc["markup"] as? [String: Any]
+        let readingPos = ((updatedMarkup?["readings"] as? [[String: Any]])?.first?["pos"] as? [Double]) ?? []
+        XCTAssertEqual(readingPos.count, 2)
+        XCTAssertEqual(readingPos[0], 3.5, accuracy: 0.01)
+        XCTAssertEqual(readingPos[1], 1.0, accuracy: 0.01)
+        let affPoly = ((updatedMarkup?["affected"] as? [[String: Any]])?.first?["polygon"] as? [[Double]]) ?? []
+        XCTAssertEqual(affPoly.first?[0] ?? -1, 2.5, accuracy: 0.01)
+    }
 }

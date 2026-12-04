@@ -392,4 +392,25 @@ final class PlanBuilderTests: XCTestCase {
                        "Wanneroo Rd, Wangara, WA")
         XCTAssertEqual(AddressFormatter.format(number: nil, street: nil, suburb: nil, state: nil), "")
     }
+
+    func testPartitionFacesStayClosedAndDuplicateOpeningsDeduplicated() {
+        // Two rooms separated by a 10 cm stud partition (x = 2.95 and x = 3.05):
+        // each room keeps its own closed inner wall loop, and duplicate doors on the same wall deduplicate.
+        var roomA = PBRoom()
+        let ptsA: [PlanVec] = [[0, 0], [2.95, 0], [2.95, 3], [0, 3]]
+        for i in 0..<4 { roomA.walls.append(wall(ptsA[i], ptsA[(i + 1) % 4], id: 100 + i)) }
+        var door1 = wall([2.95, 1.0], [2.95, 1.9], id: 300)
+        door1.parentId = roomA.walls[1].id
+        var door2 = wall([2.95, 1.05], [2.95, 1.85], id: 301)
+        door2.parentId = roomA.walls[1].id
+        roomA.doors = [door1, door2]
+
+        var roomB = PBRoom()
+        let ptsB: [PlanVec] = [[3.05, 0], [6, 0], [6, 3], [3.05, 3]]
+        for i in 0..<4 { roomB.walls.append(wall(ptsB[i], ptsB[(i + 1) % 4], id: 200 + i)) }
+
+        let g = PlanBuilder.build(rooms: [roomA, roomB], readings: [])
+        XCTAssertEqual(g.walls.count, 8)
+        XCTAssertEqual(g.openings.count, 1)
+    }
 }

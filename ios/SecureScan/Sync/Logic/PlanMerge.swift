@@ -43,9 +43,22 @@ enum PlanMerge {
     static func merge(local: [String: Any], server: [String: Any]) -> Result {
         var stats = Stats()
         var out = local
+        // If local has no geometry yet (unscanned shell) and server has rooms/walls, adopt server geometry.
+        if ((local["walls"] as? [Any])?.isEmpty ?? true),
+           let sw = server["walls"] as? [Any], !sw.isEmpty {
+            out["walls"] = sw
+            for k in ["openings", "rooms", "objects"] where server[k] != nil { out[k] = server[k] }
+        }
         if let sm = server["markup"] as? [String: Any] {
             let lm = local["markup"] as? [String: Any] ?? [:]
             out["markup"] = mergeObject(lm, sm, &stats)
+        }
+        if let sSub = SyncTime.parse(server["submittedAt"]) {
+            if let lSub = SyncTime.parse(local["submittedAt"]) {
+                if sSub > lSub { out["submittedAt"] = server["submittedAt"] }
+            } else {
+                out["submittedAt"] = server["submittedAt"]
+            }
         }
         if let lu = SyncTime.parse(local["updatedAt"]), let su = SyncTime.parse(server["updatedAt"]), su > lu {
             out["updatedAt"] = server["updatedAt"]
@@ -101,29 +114,96 @@ enum PlanMerge {
         return out
     }
 
-    /// `updated`, else `takenAt`.
+    /// Best modification timestamp available on any markup item.
     static func stamp(_ d: [String: Any]) -> Date? {
-        SyncTime.parse(d["updated"]) ?? SyncTime.parse(d["takenAt"])
+        SyncTime.parse(d["updated"])
+            ?? SyncTime.parse(d["removedAt"])
+            ?? SyncTime.parse(d["takenAt"])
+            ?? SyncTime.parse(d["placedAt"])
+            ?? SyncTime.parse(d["t"])
+            ?? SyncTime.parse(d["at"])
+    }
+
+    /// Synthesizes a 1-entry history array from top-level fields when only one side has `history`.
+    private static func historyEntries(_ d: [String: Any]) -> [[String: Any]]? {
+        if let h = d["history"] as? [[String: Any]], !h.isEmpty { return h }
+        guard let v = d["value"], !(v is NSNull) else { return nil }
+        var e: [String: Any] = ["visit": (d["visit"] as? String) ?? "v1", "value": v]
+        for k in ["takenAt", "photo", "photoFile", "note"] where d[k] != nil && !(d[k] is NSNull) { e[k] = d[k] }
+        return [e]
     }
 
     /// The same item on both sides.
     static func pick(local l: [String: Any], server s: [String: Any], _ stats: inout Stats) -> [String: Any] {
         if NSDictionary(dictionary: l).isEqual(to: s) { return l }
         var localNewer = false
-        if let lt = stamp(l), let st = stamp(s) { localNewer = lt > st }
+        if let lt = stamp(l), let st = stamp(s) {
+            if lt != st {
+                localNewer = lt > st
+            } else {
+                // Equal timestamps: prefer monotonic progress (done removal / removed equipment / edited note).
+                let lDone = (l["status"] as? String) == "done" && (s["status"] as? String) != "done"
+                let lRemoved = (l["removed"] as? String) != nil && (s["removed"] as? String) == nil
+                let lEdited = (l["edited"] as? Bool) == true && (s["edited"] as? Bool) != true
+                localNewer = lDone || lRemoved || lEdited
+            }
+        } else if stamp(l) != nil && stamp(s) == nil {
+            localNewer = true
+        }
         var chosen = localNewer ? l : s
+        let otherItem = localNewer ? s : l
         if localNewer { stats.localKept += 1 } else { stats.serverKept += 1 }
-        if let lh = l["history"] as? [[String: Any]], let sh = s["history"] as? [[String: Any]] {
+
+        // Preserve monotonic removal/equipment completion from the non-winning side if the winner lacked it.
+        if (chosen["status"] as? String) != "done", (otherItem["status"] as? String) == "done" {
+            chosen["status"] = "done"
+            if let dv = otherItem["doneVisit"] { chosen["doneVisit"] = dv }
+        }
+        if chosen["removed"] == nil || chosen["removed"] is NSNull,
+           let rem = otherItem["removed"], !(rem is NSNull) {
+            chosen["removed"] = rem
+            if let ra = otherItem["removedAt"] { chosen["removedAt"] = ra }
+        }
+
+        // Merge reading re-measurement history even if only ONE side has created `history` yet.
+        let hasHistory = (l["history"] as? [[String: Any]]) != nil || (s["history"] as? [[String: Any]]) != nil
+        if hasHistory, let lh = historyEntries(l), let sh = historyEntries(s) {
             let primary = localNewer ? lh : sh
             let other = localNewer ? sh : lh
             let merged = mergeHistory(primary: primary, other: other)
-            if !SyncJSON.same(merged, primary) {
+            if !SyncJSON.same(merged, chosen["history"]) {
                 stats.historyFromServer += max(0, merged.count - primary.count)
                 chosen["history"] = merged
                 mirrorLatest(&chosen, history: merged)
             }
         }
+
+        // Merge removal before/after photos so concurrent photos on both phones are both kept.
+        if let lp = l["photos"] as? [[String: Any]] ?? (s["photos"] as? [[String: Any]]).map({ _ in [[String: Any]]() }),
+           let sp = s["photos"] as? [[String: Any]] ?? (l["photos"] as? [[String: Any]]).map({ _ in [[String: Any]]() }),
+           (!lp.isEmpty || !sp.isEmpty) {
+            let primary = localNewer ? lp : sp
+            let other = localNewer ? sp : lp
+            chosen["photos"] = mergeRemovalPhotos(primary: primary, other: other)
+        }
         return chosen
+    }
+
+    private static func mergeRemovalPhotos(primary: [[String: Any]], other: [[String: Any]]) -> [[String: Any]] {
+        func key(_ e: [String: Any]) -> String {
+            let v = (e["visit"] as? String) ?? ""
+            let st = (e["stage"] as? String) ?? ""
+            let t = (e["takenAt"] as? String) ?? ""
+            let pf = (e["photoFile"] as? String) ?? (e["photo"] as? String) ?? ""
+            if !t.isEmpty { return "\(v)|\(st)|\(t)" }
+            return "\(v)|\(st)|\(pf.prefix(64))"
+        }
+        var out = primary
+        var seen = Set(primary.map(key))
+        for e in other where seen.insert(key(e)).inserted {
+            out.append(e)
+        }
+        return out
     }
 
     /// One entry per visit: the chosen side's entries, the other side's
@@ -148,7 +228,7 @@ enum PlanMerge {
         return out
     }
 
-    /// value / takenAt / photo / note mirror the latest history entry (SPEC v1.6).
+    /// value / takenAt / photo / photoFile / note mirror the latest history entry (SPEC v1.6).
     static func mirrorLatest(_ item: inout [String: Any], history: [[String: Any]]) {
         var latest: [String: Any]?
         var latestDate: Date?
@@ -157,7 +237,7 @@ enum PlanMerge {
             if latest == nil || (d != nil && (latestDate == nil || d! >= latestDate!)) { latest = e; latestDate = d }
         }
         guard let latest else { return }
-        for k in ["value", "takenAt", "photo", "note"] where latest[k] != nil { item[k] = latest[k] }
+        for k in ["value", "takenAt", "photo", "photoFile", "note"] where latest[k] != nil { item[k] = latest[k] }
     }
 
     /// Every markup item id per list key, for "nothing was dropped" checks.

@@ -119,9 +119,12 @@ enum SyncError: Error, Equatable {
     static func from(urlError code: URLError.Code) -> SyncError {
         switch code {
         case .cancelled: return .cancelled
-        case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost,
-             .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff, .callIsActive, .secureConnectionFailed:
+        case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive:
             return .offline
+        case .timedOut:
+            return .local("Connection timed out")
+        case .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .secureConnectionFailed:
+            return .local("Connection interrupted")
         default: return .local("Network error (\(code.rawValue))")
         }
     }

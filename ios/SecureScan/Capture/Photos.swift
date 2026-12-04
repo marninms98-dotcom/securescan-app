@@ -302,11 +302,15 @@ final class UltraWideCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDe
     private let queue = DispatchQueue(label: "securescan.ultrawide")
     private var completion: ((Data?) -> Void)?
     @Published var running = false
+    @Published var failed = false
 
     func start() {
         queue.async { [self] in
             guard let device = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back),
-                  let input = try? AVCaptureDeviceInput(device: device) else { return }
+                  let input = try? AVCaptureDeviceInput(device: device) else {
+                DispatchQueue.main.async { self.failed = true }
+                return
+            }
             session.beginConfiguration()
             session.sessionPreset = .photo
             if session.canAddInput(input) { session.addInput(input) }
@@ -320,7 +324,7 @@ final class UltraWideCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDe
         }
     }
 
-    func stop() { queue.async { [self] in session.stopRunning() } }
+    func stop() { queue.async { [self] in if session.isRunning { session.stopRunning() } } }
 
     func capture(_ done: @escaping (Data?) -> Void) {
         completion = done
@@ -377,19 +381,32 @@ struct UltraWideCaptureView: View {
                 }
                 .padding(.horizontal, DS.Space.margin)
                 Spacer()
-                PrimaryButton(busy ? "Saving…" : "Take 0.5× photo", icon: "camera.fill", enabled: camera.running && !busy) {
-                    busy = true
-                    camera.capture { data in
-                        camera.stop()
-                        onDone(data.flatMap(PhotoCapture.encode(jpeg:)))
+                if camera.failed {
+                    VStack(spacing: 12) {
+                        Text("0.5× camera isn't available right now.")
+                            .font(DS.Font.calloutBold).foregroundStyle(.white)
+                        SecondaryButton("Back to 1×") { camera.stop(); onDone(nil) }
                     }
+                    .padding(.bottom, DS.Space.margin)
+                } else {
+                    PrimaryButton(busy ? "Saving…" : "Take 0.5× photo", icon: "camera.fill", enabled: camera.running && !busy) {
+                        busy = true
+                        camera.capture { data in
+                            camera.stop()
+                            Task.detached(priority: .userInitiated) {
+                                let encoded = data.flatMap(PhotoCapture.encode(jpeg:))
+                                await MainActor.run { onDone(encoded) }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, DS.Space.margin)
+                    .padding(.bottom, DS.Space.tight)
                 }
-                .padding(.horizontal, DS.Space.margin)
-                .padding(.bottom, DS.Space.tight)
             }
         }
         .dsSurface(.camera)
         .statusBarHidden()
         .onAppear { camera.start() }
+        .onDisappear { camera.stop() }
     }
 }

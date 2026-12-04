@@ -161,10 +161,12 @@ final class MoistGrid {
         for o in input.openings {
             var wi = o.wallId.flatMap { id in input.walls.firstIndex { $0.id == id } }
             if wi == nil {
-                // Unknown wall: the one both ends lie on.
+                // Unknown wall: the one both ends lie on AND along whose span the opening sits.
                 var best = (0.0, -1)
                 for (i, w) in input.walls.enumerated() where w.length > 0.05 {
                     let e = max(abs(w.offset(o.a)), abs(w.offset(o.b)))
+                    let mid = (w.along(o.a) + w.along(o.b)) * 0.5
+                    guard mid >= -0.05 && mid <= w.length + 0.05 else { continue }
                     if e < 0.1, best.1 < 0 || e < best.0 { best = (e, i) }
                 }
                 wi = best.1 >= 0 ? best.1 : nil
@@ -198,9 +200,15 @@ final class MoistGrid {
         guard !pts.isEmpty else { return }
         var lo = pts[0], hi = pts[0]
         for p in pts { lo = simd_min(lo, p); hi = simd_max(hi, p) }
+        guard lo.x.isFinite, lo.y.isFinite, hi.x.isFinite, hi.y.isFinite else { return }
+        let spanX = max(0.1, hi.x - lo.x), spanY = max(0.1, hi.y - lo.y)
+        let rawNx = max(1, Int(ceil(spanX / h - 1e-9)))
+        let rawNy = max(1, Int(ceil(spanY / h - 1e-9)))
+        // Guard against malformed/outlier coordinates causing multi-GB allocations.
+        guard Double(rawNx) * Double(rawNy) <= 250_000 else { return }
         origin = lo
-        nx = max(1, Int(ceil((hi.x - lo.x) / h - 1e-9)))
-        ny = max(1, Int(ceil((hi.y - lo.y) / h - 1e-9)))
+        nx = rawNx
+        ny = rawNy
         floorIndex = Array(repeating: -1, count: nx * ny)
         let roomAreas = input.rooms.map { MoistGeom.area($0.polygon) }
         let zoneAreas = input.floors.map { MoistGeom.area($0.polygon) }

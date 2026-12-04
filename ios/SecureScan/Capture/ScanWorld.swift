@@ -74,6 +74,12 @@ enum ScanWorld {
         room.sections.map { RoomPlanAdapter.label($0.label) }
     }
 
+    /// Cheap camera world position without running a raycast.
+    static func cameraPosition(_ session: ARSession?) -> WorldVec? {
+        guard let t = session?.currentFrame?.camera.transform else { return nil }
+        return WorldVec(Double(t.columns.3.x), Double(t.columns.3.y), Double(t.columns.3.z))
+    }
+
     /// Camera pose + centre raycast for the aim.
     static func aimSample(_ session: ARSession?) -> AimSample? {
         guard let session, let frame = session.currentFrame else { return nil }

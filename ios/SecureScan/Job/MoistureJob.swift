@@ -45,6 +45,7 @@ final class MoistureJob: ObservableObject {
             let options = MoistureLive.options(live: false)
             let hash = await Task.detached(priority: .utility) { MoisturePlan.inputsHash(MoisturePlan.input(plan: plan, options: options)) }.value
             if let hit = Self.cache.first(where: { $0.hash == hash })?.solve {
+                busy = false
                 solve = hit
                 persist(hit)
                 return

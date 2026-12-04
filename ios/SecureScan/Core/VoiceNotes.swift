@@ -40,14 +40,24 @@ struct VoiceIndex: Codable {
     var version: Int = 1
     var recordings: [VoiceRecording] = []
 
-    /// Next free "audio/NNN.m4a", considering the index and any files on disk.
-    static func nextFile(existing: [VoiceRecording], filesOnDisk: [String]) -> String {
-        var used = Set<Int>()
-        for r in existing { if let n = Int(r.number) { used.insert(n) } }
-        for f in filesOnDisk {
-            if let n = Int(((f as NSString).lastPathComponent as NSString).deletingPathExtension) { used.insert(n) }
+    /// Next free "audio/NNN.m4a" (or "audio/NNN-<tag>.m4a" when `deviceTag` is given
+    /// to avoid collisions when two phones record offline on the same job).
+    static func nextFile(existing: [VoiceRecording], filesOnDisk: [String], deviceTag: String? = nil) -> String {
+        func leadingNumber(_ name: String) -> Int? {
+            let base = ((name as NSString).lastPathComponent as NSString).deletingPathExtension
+            let head = base.split(separator: "-", maxSplits: 1).first.map(String.init) ?? base
+            return Int(head)
         }
+        var used = Set<Int>()
+        for r in existing { if let n = leadingNumber(r.file) { used.insert(n) } }
+        for f in filesOnDisk { if let n = leadingNumber(f) { used.insert(n) } }
         let next = (used.max() ?? 0) + 1
+        if let tag = deviceTag?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !tag.isEmpty {
+            let clean = tag.filter { $0.isLetter || $0.isNumber }
+            if !clean.isEmpty {
+                return String(format: "audio/%03ld-%@.m4a", next, String(clean.prefix(6)))
+            }
+        }
         return String(format: "audio/%03ld.m4a", next)
     }
 }

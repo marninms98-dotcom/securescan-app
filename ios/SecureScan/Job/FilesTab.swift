@@ -32,7 +32,7 @@ struct FilesTab: View {
                 }
                 .disabled(!vm.hasPlan || vm.makingDocument)
                 if vm.hasPlan {
-                    ShareLink(item: vm.folder.planURL) { rowLabel("Plan file (plan.json)", systemImage: "doc.text") }
+                    ShareLink(item: shareablePlanURL) { rowLabel("Plan file (plan.json)", systemImage: "doc.text") }
                 }
                 if vm.hasModel {
                     ShareLink(item: vm.folder.modelURL) { rowLabel("3D model (USDZ)", systemImage: "cube") }
@@ -75,6 +75,42 @@ struct FilesTab: View {
         } message: {
             Text("Your marks, names and edits are kept.")
         }
+    }
+
+    /// Strips pricing (`rateCard`, scope `rate`) into a temporary file when prices are hidden on trade accounts.
+    private var shareablePlanURL: URL {
+        guard !vm.pricesVisible,
+              let data = try? Data(contentsOf: vm.folder.planURL),
+              var doc = SyncJSON.object(data) else {
+            return vm.folder.planURL
+        }
+        if var markup = doc["markup"] as? [String: Any] {
+            markup.removeValue(forKey: "rateCard")
+            if var scopeObj = markup["scope"] as? [String: Any],
+               let items = scopeObj["items"] as? [[String: Any]] {
+                scopeObj["items"] = items.map { item in
+                    var clean = item
+                    clean.removeValue(forKey: "rate")
+                    clean.removeValue(forKey: "total")
+                    return clean
+                }
+                markup["scope"] = scopeObj
+            } else if let scope = markup["scope"] as? [[String: Any]] {
+                markup["scope"] = scope.map { item in
+                    var clean = item
+                    clean.removeValue(forKey: "rate")
+                    clean.removeValue(forKey: "total")
+                    return clean
+                }
+            }
+            doc["markup"] = markup
+        }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("securescan-plan-\(vm.jobID.uuidString.prefix(8)).json")
+        if let cleanData = try? PlanDocument.data(doc) {
+            try? cleanData.write(to: tmp, options: .atomic)
+            return tmp
+        }
+        return vm.folder.planURL
     }
 
     private func fact(_ title: String, _ value: String) -> some View {

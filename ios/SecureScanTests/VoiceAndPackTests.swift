@@ -374,4 +374,17 @@ final class StressDemoTests: XCTestCase {
             XCTAssertTrue(SimulatedScan.truePolygons.contains { SimulatedScan.inside(cam, $0) }, "\(p.id) camera outside")
         }
     }
+
+    func testVoiceNextFileUsesDeviceTag() {
+        let f1 = VoiceIndex.nextFile(existing: [], filesOnDisk: [], deviceTag: "aaaa1111")
+        let f2 = VoiceIndex.nextFile(existing: [], filesOnDisk: [], deviceTag: "bbbb2222")
+        XCTAssertNotEqual(f1, f2)
+        XCTAssertEqual(f1, "audio/001-aaaa11.m4a")
+        XCTAssertEqual(f2, "audio/001-bbbb22.m4a")
+        // Existing default behaviour without deviceTag remains backwards compatible.
+        let legacy = VoiceIndex.nextFile(existing: [], filesOnDisk: ["audio/001.m4a"])
+        XCTAssertEqual(legacy, "audio/002.m4a")
+        let afterTagged = VoiceIndex.nextFile(existing: [], filesOnDisk: ["audio/001-aaaa11.m4a"], deviceTag: "bbbb2222")
+        XCTAssertEqual(afterTagged, "audio/002-bbbb22.m4a")
+    }
 }

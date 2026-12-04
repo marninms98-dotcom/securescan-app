@@ -37,6 +37,17 @@ enum SessionKeychain {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                    kSecAttrService as String: service,
                                    kSecAttrAccount as String: account]
+        let attrs: [String: Any] = [kSecValueData as String: data,
+                                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let updateStatus = SecItemUpdate(base as CFDictionary, attrs as CFDictionary)
+        if updateStatus == errSecSuccess { return true }
+        if updateStatus == errSecItemNotFound {
+            var add = base
+            add[kSecValueData as String] = data
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        }
+        // Fallback: delete and re-add only if an existing item was corrupt/unreadable.
         SecItemDelete(base as CFDictionary)
         var add = base
         add[kSecValueData as String] = data
@@ -58,6 +69,7 @@ actor SyncAuth {
     private var session: SyncSession?
     private var loaded = false
     private var refreshing: Task<SyncSession, Error>?
+    private var generation = 0
 
     private func ensureLoaded() {
         guard !loaded else { return }
@@ -74,8 +86,11 @@ actor SyncAuth {
         ensureLoaded()
         let json = try await client.signIn(email: email, password: password)
         guard let s = SyncSession.from(json: json) else { throw SyncError.badResponse }
+        generation &+= 1
+        refreshing?.cancel()
+        refreshing = nil
         session = s
-        SessionKeychain.save(s)
+        _ = SessionKeychain.save(s)
         return s
     }
 
@@ -88,14 +103,19 @@ actor SyncAuth {
     }
 
     /// After a 401: refresh even if the clock says the token is still good.
-    func forceRefresh(client: SupabaseClient) async throws -> String {
+    /// If another caller already rotated past `failedToken`, reuse the fresh token instead of rotating twice.
+    func forceRefresh(client: SupabaseClient, failedToken: String? = nil) async throws -> String {
         ensureLoaded()
+        if let failedToken, let s = session, s.accessToken != failedToken, !s.needsRefresh() {
+            return s.accessToken
+        }
         return try await refreshed(client: client).accessToken
     }
 
     private func refreshed(client: SupabaseClient) async throws -> SyncSession {
         if let running = refreshing { return try await running.value }
         guard let s = session else { throw SyncError.notSignedIn }
+        let gen = generation
         let task = Task { () throws -> SyncSession in
             let json = try await client.refresh(refreshToken: s.refreshToken)
             guard let fresh = SyncSession.from(json: json, previous: s) else { throw SyncError.badResponse }
@@ -104,12 +124,15 @@ actor SyncAuth {
         refreshing = task
         do {
             let fresh = try await task.value
-            refreshing = nil
+            if refreshing == task { refreshing = nil }
+            // Sign-out or a new sign-in happened while refreshing: never resurrect the old session.
+            guard generation == gen else { throw SyncError.notSignedIn }
             session = fresh
-            SessionKeychain.save(fresh)
+            _ = SessionKeychain.save(fresh)
             return fresh
         } catch let e as SyncError {
-            refreshing = nil
+            if refreshing == task { refreshing = nil }
+            guard generation == gen else { throw SyncError.notSignedIn }
             if case .http(let code, _) = e, code == 400 || code == 401 || code == 403 {
                 // The refresh token was revoked or already used: signed out.
                 session = nil
@@ -118,13 +141,17 @@ actor SyncAuth {
             }
             throw e
         } catch {
-            refreshing = nil
+            if refreshing == task { refreshing = nil }
+            guard generation == gen else { throw SyncError.notSignedIn }
             throw SyncError.wrap(error)
         }
     }
 
     func signOut(client: SupabaseClient?) async {
         ensureLoaded()
+        generation &+= 1
+        refreshing?.cancel()
+        refreshing = nil
         let token = session?.accessToken
         session = nil
         SessionKeychain.clear()

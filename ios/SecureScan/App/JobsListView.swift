@@ -107,10 +107,14 @@ struct JobsListView: View {
         .onOpenURL(perform: handleDeepLink)
     }
 
-    /// Opens an existing scan linked to a SecureSuite job, or creates & links one immediately
-    /// when launched from the Trade / Crew App (`securescan://job?job_id=...`).
+    /// Opens an existing scan linked to a SecureSuite job (local or on SecureSuite),
+    /// or creates & links one when launched from the Trade / Crew App (`securescan://job?job_id=...`).
     private func handleDeepLink(_ url: URL) {
         guard let deep = SyncPlanSanitizer.parseDeepLink(url) else { return }
+        // Dismiss any open modals before routing to the linked job.
+        showSettings = false
+        showNewJob = false
+        deepLinkWalkthroughJob = nil
         store.reload()
         // 1. Existing local job already linked to this SecureSuite job_id (or matching jobRef).
         if let existing = store.jobs.first(where: { meta in
@@ -121,7 +125,23 @@ struct JobsListView: View {
             path = [existing.id]
             return
         }
-        // 2. Otherwise create and pre-link a local job folder right away.
+        // 2. Existing cloud job on SecureSuite: download and open it instead of creating a duplicate.
+        if let remote = cloud.cloudJobs.first(where: { c in
+            if !deep.jobID.isEmpty, c.jobID == deep.jobID { return true }
+            if !deep.jobNumber.isEmpty, let num = c.jobNumber, num.caseInsensitiveCompare(deep.jobNumber) == .orderedSame { return true }
+            return false
+        }) {
+            Task {
+                if await cloud.openCloudJob(remote.id) {
+                    store.reload()
+                    path = [remote.id]
+                } else {
+                    errorText = cloud.downloadProblem[remote.id] ?? "Couldn't download the existing SecureSuite scan."
+                }
+            }
+            return
+        }
+        // 3. Otherwise create and pre-link a local job folder right away.
         let addr = deep.address.isEmpty ? (deep.jobNumber.isEmpty ? "Linked job" : deep.jobNumber) : deep.address
         do {
             let meta = try JobFiles.create(address: addr, jobRef: deep.jobNumber)
@@ -190,6 +210,7 @@ struct JobsListView: View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(12)
         .contentMargins(.top, 4, for: .scrollContent)
+        .contentMargins(.bottom, 84, for: .scrollContent)
         .scrollDismissesKeyboard(.immediately)
     }
 
@@ -314,6 +335,7 @@ struct JobCard: View {
     let summary: JobSummary?
     /// Changes when thumbnails are re-rendered (forces the image to reload).
     var thumbsVersion = 0
+    @State private var thumb: (image: UIImage, isDollhouse: Bool)?
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -336,25 +358,33 @@ struct JobCard: View {
             }
         }
         .padding(.vertical, 6)
+        .task(id: "\(job.id.uuidString)-\(thumbsVersion)") {
+            let folder = JobFiles.folder(for: job.id)
+            let loaded = await Task.detached(priority: .utility) { () -> (UIImage, Bool)? in
+                if let img = UIImage(contentsOfFile: Dollhouse.thumbURL(folder).path) { return (img, true) }
+                if let img = UIImage(contentsOfFile: folder.thumbURL.path) { return (img, false) }
+                return nil
+            }.value
+            thumb = loaded
+        }
     }
 
     /// The 3D dollhouse (thumb3d.png), else the plan drawing, else a placeholder.
     private var thumbnail: some View {
-        let folder = JobFiles.folder(for: job.id)
-        let dollhouse = UIImage(contentsOfFile: Dollhouse.thumbURL(folder).path)
-        return ZStack {
-            if let dollhouse {
-                Color(uiColor: Dollhouse.canvas)
-                Image(uiImage: dollhouse).resizable().scaledToFill()
-            } else if let img = UIImage(contentsOfFile: folder.thumbURL.path) {
-                Color.white
-                Image(uiImage: img).resizable().scaledToFit().padding(5)
+        ZStack {
+            if let t = thumb {
+                if t.isDollhouse {
+                    Color(uiColor: Dollhouse.canvas)
+                    Image(uiImage: t.image).resizable().scaledToFill()
+                } else {
+                    Color.white
+                    Image(uiImage: t.image).resizable().scaledToFit().padding(5)
+                }
             } else {
                 Color(uiColor: Dollhouse.canvas)
                 Image(systemName: "cube.transparent").font(.system(size: 24)).foregroundStyle(.tertiary)
             }
         }
-        .id(thumbsVersion)
         .frame(width: 96, height: 96)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.08), lineWidth: 1))

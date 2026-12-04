@@ -17,6 +17,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import AVFoundation
 
 enum WalkthroughPhotoTag: String, CaseIterable, Identifiable {
     case overview = "Overview"
@@ -48,6 +49,8 @@ struct ManualWalkthroughView: View {
 
     @State private var rooms: [ManualRoomSpec] = []
     @State private var photos: [WalkthroughPhotoRecord] = []
+    @State private var thumbs: [String: UIImage] = [:]
+    @State private var affectedRooms: Set<String> = []
     @State private var scope: SecureSuiteJobScope?
     @State private var scopeExpanded = false
 
@@ -58,11 +61,15 @@ struct ManualWalkthroughView: View {
     @State private var pendingImageData: Data?
 
     @State private var transcribing = false
+    @State private var finishing = false
     @State private var statusBanner: String?
     @State private var errorText: String?
 
     private var folder: JobFolder { JobFiles.folder(for: job.id) }
     private var manualRoomsURL: URL { folder.url.appendingPathComponent("manual-rooms.json") }
+    private var hasCapturedAnything: Bool {
+        !rooms.isEmpty || !photos.isEmpty || JobFiles.hasAudio(folder) || folder.hasPlan
+    }
 
     var body: some View {
         NavigationStack {
@@ -72,6 +79,9 @@ struct ManualWalkthroughView: View {
                 }
                 voiceSection
                 floorPlanSection
+                if !rooms.isEmpty {
+                    moistureExtentSection
+                }
                 photosSection
                 if let statusBanner {
                     Section {
@@ -87,7 +97,8 @@ struct ManualWalkthroughView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { finishAndOpenPlan(submit: false) }
+                    Button("Close") { handleClose() }
+                        .disabled(finishing)
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomDock }
@@ -119,6 +130,7 @@ struct ManualWalkthroughView: View {
                     },
                     onDelete: {
                         rooms.removeAll { $0.id == room.id }
+                        affectedRooms.remove(room.id)
                         persistRoomsAndPlan()
                         editingRoom = nil
                     },
@@ -152,8 +164,8 @@ struct ManualWalkthroughView: View {
                         imageData: data,
                         roomNames: rooms.map(\.name),
                         onSave: { tag, room, val, material, note in
-                            saveCapturedPhoto(data: data, tag: tag, roomName: room, value: val, material: material, note: note)
                             pendingImageData = nil
+                            saveCapturedPhoto(data: data, tag: tag, roomName: room, value: val, material: material, note: note)
                         },
                         onCancel: { pendingImageData = nil }
                     )
@@ -203,14 +215,24 @@ struct ManualWalkthroughView: View {
     private var floorPlanSection: some View {
         Section {
             if !rooms.isEmpty {
-                ManualPlanMiniCanvas(rooms: rooms)
+                ManualPlanMiniCanvas(rooms: rooms, affectedRoomIDs: affectedRooms)
                     .frame(height: 170)
                     .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                 ForEach(rooms) { room in
                     Button { editingRoom = room } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(room.name).font(DS.Font.bodyBold).foregroundStyle(.primary)
+                                HStack(spacing: 6) {
+                                    Text(room.name).font(DS.Font.bodyBold).foregroundStyle(.primary)
+                                    if affectedRooms.contains(room.id) {
+                                        Text("Wet")
+                                            .font(DS.Font.captionBold)
+                                            .foregroundStyle(DS.Color.source)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1)
+                                            .background(DS.Color.source.opacity(0.14), in: Capsule())
+                                    }
+                                }
                                 Text(String(format: "%.2f × %.2f m · %.1f m²%@",
                                             room.widthM, room.lengthM, room.areaM2,
                                             room.doors.isEmpty ? "" : " · \(room.doors.count) door\(room.doors.count == 1 ? "" : "s")"))
@@ -234,7 +256,38 @@ struct ManualWalkthroughView: View {
         } header: {
             Text("Floor plan (manual)")
         } footer: {
-            Text("Enter room dimensions to build a 2D floor plan without LiDAR. You can mark moisture readings, strip-out and equipment right on the plan.")
+            Text("Enter room dimensions to build a 2D floor plan without LiDAR. You can refine moisture spread with the Scrub brush on the Plan tab.")
+        }
+    }
+
+    private var moistureExtentSection: some View {
+        Section {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(rooms) { r in
+                        let on = affectedRooms.contains(r.id)
+                        Button {
+                            toggleAffectedRoom(r)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: on ? "drop.fill" : "drop")
+                                Text(r.name)
+                            }
+                            .font(DS.Font.calloutBold)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(on ? DS.Color.source : Color(.tertiarySystemFill), in: Capsule())
+                            .foregroundStyle(on ? .white : .primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            Text("Affected moisture rooms")
+        } footer: {
+            Text("Tap rooms affected by water to pre-shade indicative moisture extent on the plan and reports. You can scrub the exact shape on the Plan tab.")
         }
     }
 
@@ -242,7 +295,7 @@ struct ManualWalkthroughView: View {
         Section {
             HStack(spacing: 12) {
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button { showCamera = true } label: {
+                    Button { openCameraWithPermission() } label: {
                         Label("Take photo", systemImage: "camera.fill")
                             .font(DS.Font.calloutBold)
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -265,26 +318,42 @@ struct ManualWalkthroughView: View {
             if !photos.isEmpty {
                 ForEach(photos) { p in
                     HStack(spacing: 10) {
-                        if let img = loadThumb(p.file) {
-                            Image(uiImage: img)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 48, height: 48)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        Group {
+                            if let img = thumbs[p.id] {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                Color(.tertiarySystemFill)
+                                    .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
+                            }
                         }
+                        .frame(width: 48, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(photoTitle(p)).font(DS.Font.calloutBold).lineLimit(1)
                             Text(photoSubtitle(p)).font(DS.Font.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer()
                     }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) { deletePhoto(p) } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
                 }
             }
         } header: {
             Text("Site & meter photos (\(photos.count))")
         } footer: {
-            Text("Snap room overviews, the water source, moisture meter screens, and any builder floor plan.")
+            Text("Snap room overviews, the water source, moisture meter screens, and any builder floor plan. Swipe left on a photo to remove it.")
         }
+    }
+
+    private var syncButtonTitle: String {
+        if finishing { return "Saving…" }
+        if !syncCenter.signedIn { return "Save to phone" }
+        return syncCenter.online ? "Save & Sync" : "Save (syncs online)"
     }
 
     private var bottomDock: some View {
@@ -293,7 +362,8 @@ struct ManualWalkthroughView: View {
                 SecondaryButton("Open Plan", icon: "map") {
                     finishAndOpenPlan(submit: false)
                 }
-                PrimaryButton("Save & Sync", icon: "icloud.and.arrow.up") {
+                .disabled(finishing)
+                PrimaryButton(syncButtonTitle, icon: syncCenter.signedIn ? "icloud.and.arrow.up" : "checkmark", enabled: !finishing) {
                     finishAndOpenPlan(submit: true)
                 }
             }
@@ -310,12 +380,42 @@ struct ManualWalkthroughView: View {
 
     // MARK: Actions
 
+    private func handleClose() {
+        if !hasCapturedAnything {
+            if recorder.isRecordingJob(folder) { recorder.stop() }
+            try? JobFiles.delete(job.id)
+            JobStore.shared.reload()
+            onCancel()
+        } else {
+            finishAndOpenPlan(submit: false)
+        }
+    }
+
+    private func openCameraWithPermission() {
+        let msg = "SecureScan can't use the camera. Turn it on in Settings › SecureScan › Camera."
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            showCamera = true
+        case .notDetermined:
+            Task {
+                if await AVCaptureDevice.requestAccess(for: .video) {
+                    await MainActor.run { showCamera = true }
+                } else {
+                    await MainActor.run { errorText = msg }
+                }
+            }
+        default:
+            errorText = msg
+        }
+    }
+
     private func loadExisting() {
         if let data = try? Data(contentsOf: manualRoomsURL),
            let saved = try? JobFiles.decoder().decode(ManualRoomsFile.self, from: data) {
             rooms = saved.rooms
         }
         loadPhotoRecordsFromPlan()
+        loadAffectedRoomsFromPlan()
     }
 
     private func loadLinkedScope() async {
@@ -381,7 +481,7 @@ struct ManualWalkthroughView: View {
             try? encoded.write(to: manualRoomsURL, options: .atomic)
         }
         let existing = (try? Data(contentsOf: folder.planURL)).flatMap(SyncJSON.object)
-        let built = ManualFloorPlan.buildDocument(
+        var built = ManualFloorPlan.buildDocument(
             existing: existing,
             id: job.id.uuidString,
             address: job.address,
@@ -390,6 +490,7 @@ struct ManualWalkthroughView: View {
             now: Date(),
             rooms: rooms
         )
+        syncAffectedRoomsIntoDoc(&built.doc)
         do {
             try PlanDocument.data(built.doc).write(to: folder.planURL, options: .atomic)
             if let png = Thumbnailer.png(for: built.geometry) {
@@ -407,86 +508,170 @@ struct ManualWalkthroughView: View {
         }
     }
 
-    private func saveCapturedPhoto(data: Data, tag: WalkthroughPhotoTag, roomName: String,
-                                   value: Double?, material: String, note: String) {
-        guard let encoded = PhotoCapture.encode(jpeg: data) else {
-            errorText = "Could not process photo."
-            return
+    private func toggleAffectedRoom(_ room: ManualRoomSpec) {
+        if affectedRooms.contains(room.id) {
+            affectedRooms.remove(room.id)
+        } else {
+            affectedRooms.insert(room.id)
         }
-        try? FileManager.default.createDirectory(at: folder.photosDir, withIntermediateDirectories: true)
-        let id = "p-\(UUID().uuidString.prefix(8).lowercased())"
-        let previewRel = "photos/\(id).jpg"
-        let fullRel = "photos/\(id)-full.jpg"
-        if let preview = encoded.preview {
-            try? preview.write(to: folder.url.appendingPathComponent(previewRel), options: .atomic)
+        DS.Haptic.selection()
+        persistRoomsAndPlan()
+    }
+
+    private func syncAffectedRoomsIntoDoc(_ doc: inout [String: Any]) {
+        var markup = (doc["markup"] as? [String: Any]) ?? [:]
+        var affected = ((markup["affected"] as? [[String: Any]]) ?? []).filter { item in
+            let id = (item["id"] as? String) ?? ""
+            return !id.hasPrefix("wt-room-")
         }
-        if let full = encoded.full {
-            try? full.write(to: folder.url.appendingPathComponent(fullRel), options: .atomic)
-        }
-        ensurePlanExists()
-        let takenAt = PlanDocument.iso(Date())
-        let dataURL = encoded.preview.map { "data:image/jpeg;base64,\($0.base64EncodedString())" }
-
-        if let planData = try? Data(contentsOf: folder.planURL),
-           var doc = SyncJSON.object(planData) {
-            var markup = (doc["markup"] as? [String: Any]) ?? [:]
-            let labelParts = [roomName, tag.rawValue, note].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-            let fullNote = labelParts.joined(separator: " · ")
-
-            // Default position inside the chosen room's centre (or origin if no rooms yet).
-            let pos = centerOfRoom(named: roomName)
-
-            if tag == .source {
-                var sources = (markup["sources"] as? [[String: Any]]) ?? []
-                sources.append([
-                    "id": id,
-                    "label": fullNote.isEmpty ? "Water source" : fullNote,
-                    "type": "unknown",
-                    "status": "suspected",
-                    "pos": pos,
-                    "photo": dataURL ?? previewRel,
-                    "photoFile": previewRel,
-                    "takenAt": takenAt,
-                    "source": "manual",
-                ])
-                markup["sources"] = sources
-            } else {
-                var readings = (markup["readings"] as? [[String: Any]]) ?? []
-                let nextN = readings.compactMap { $0["n"] as? Int }.max().map { $0 + 1 } ?? 1
-                var entry: [String: Any] = [
-                    "id": id,
-                    "kind": tag == .reading ? "reading" : "photo",
-                    "n": nextN,
-                    "material": material,
-                    "reference": false,
-                    "note": fullNote,
-                    "pos": pos,
-                    "photo": dataURL ?? previewRel,
-                    "photoFile": previewRel,
-                    "takenAt": takenAt,
+        if !affectedRooms.isEmpty, let minX = rooms.map(\.xM).min(), let minY = rooms.map(\.yM).min() {
+            for r in rooms where affectedRooms.contains(r.id) {
+                let x0 = PlanDocument.r3(r.xM - minX), y0 = PlanDocument.r3(r.yM - minY)
+                let x1 = PlanDocument.r3(x0 + r.widthM), y1 = PlanDocument.r3(y0 + r.lengthM)
+                affected.append([
+                    "id": "wt-room-\(r.id)",
+                    "label": "\(r.name) · affected",
+                    "polygon": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+                    "indicative": true,
+                    "method": "room",
                     "visit": "v1",
                     "source": "manual",
-                ]
-                if let value { entry["value"] = value }
-                readings.append(entry)
+                ])
+            }
+        }
+        markup["affected"] = affected
+        doc["markup"] = markup
+    }
+
+    private func loadAffectedRoomsFromPlan() {
+        guard let data = try? Data(contentsOf: folder.planURL),
+              let doc = SyncJSON.object(data),
+              let markup = doc["markup"] as? [String: Any],
+              let affected = markup["affected"] as? [[String: Any]] else { return }
+        var set = Set<String>()
+        for a in affected {
+            if let id = a["id"] as? String, id.hasPrefix("wt-room-") {
+                set.insert(String(id.dropFirst("wt-room-".count)))
+            }
+        }
+        affectedRooms = set
+    }
+
+    private func saveCapturedPhoto(data: Data, tag: WalkthroughPhotoTag, roomName: String,
+                                   value: Double?, material: String, note: String) {
+        let folder = self.folder
+        let pos = centerOfRoom(named: roomName)
+        let jobCopy = self.job
+        Task {
+            let encoded = await Task.detached(priority: .userInitiated) {
+                PhotoCapture.encode(jpeg: data)
+            }.value
+            guard let encoded else {
+                errorText = "Could not process photo."
+                return
+            }
+            try? FileManager.default.createDirectory(at: folder.photosDir, withIntermediateDirectories: true)
+            let id = "p-\(UUID().uuidString.prefix(8).lowercased())"
+            let previewRel = "photos/\(id).jpg"
+            let fullRel = "photos/\(id)-full.jpg"
+            if let preview = encoded.preview {
+                try? preview.write(to: folder.url.appendingPathComponent(previewRel), options: .atomic)
+            }
+            if let full = encoded.full {
+                try? full.write(to: folder.url.appendingPathComponent(fullRel), options: .atomic)
+            }
+            ensurePlanExists()
+            let takenAt = PlanDocument.iso(Date())
+            let dataURL = encoded.preview.map { "data:image/jpeg;base64,\($0.base64EncodedString())" }
+
+            if let planData = try? Data(contentsOf: folder.planURL),
+               var doc = SyncJSON.object(planData) {
+                var markup = (doc["markup"] as? [String: Any]) ?? [:]
+                let labelParts = [roomName, tag.rawValue, note].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                let fullNote = labelParts.joined(separator: " · ")
+
+                if tag == .source {
+                    var sources = (markup["sources"] as? [[String: Any]]) ?? []
+                    sources.append([
+                        "id": id,
+                        "label": fullNote.isEmpty ? "Water source" : fullNote,
+                        "type": "unknown",
+                        "status": "suspected",
+                        "pos": pos,
+                        "photo": dataURL ?? previewRel,
+                        "photoFile": previewRel,
+                        "takenAt": takenAt,
+                        "source": "manual",
+                    ])
+                    markup["sources"] = sources
+                } else {
+                    var readings = (markup["readings"] as? [[String: Any]]) ?? []
+                    let nextN = readings.compactMap { $0["n"] as? Int }.max().map { $0 + 1 } ?? 1
+                    var entry: [String: Any] = [
+                        "id": id,
+                        "kind": tag == .reading ? "reading" : "photo",
+                        "n": nextN,
+                        "material": material,
+                        "reference": false,
+                        "note": fullNote,
+                        "pos": pos,
+                        "photo": dataURL ?? previewRel,
+                        "photoFile": previewRel,
+                        "takenAt": takenAt,
+                        "visit": "v1",
+                        "source": "manual",
+                    ]
+                    if let value { entry["value"] = value }
+                    readings.append(entry)
+                    markup["readings"] = readings
+                }
+                doc["markup"] = markup
+                doc["updatedAt"] = takenAt
+                try? PlanDocument.data(doc).write(to: folder.planURL, options: .atomic)
+
+                var meta = JobFiles.readMeta(folder) ?? jobCopy
+                let readingsList = (markup["readings"] as? [[String: Any]]) ?? []
+                meta.readingCount = readingsList.filter { ($0["kind"] as? String) == "reading" }.count
+                try? JobFiles.writeMeta(meta, folder)
+                JobStore.shared.reload()
+            }
+
+            if let preview = encoded.preview, let img = UIImage(data: preview) {
+                thumbs[id] = img
+            }
+            photos.insert(WalkthroughPhotoRecord(
+                id: id, tag: tag, roomName: roomName, value: value,
+                material: material, note: note, file: previewRel, takenAt: takenAt
+            ), at: 0)
+            DS.Haptic.save()
+            syncCenter.jobChanged(job.id)
+        }
+    }
+
+    private func deletePhoto(_ p: WalkthroughPhotoRecord) {
+        photos.removeAll { $0.id == p.id }
+        thumbs[p.id] = nil
+        PhotoFiles.remove(id: p.id, folder: folder)
+        if let planData = try? Data(contentsOf: folder.planURL),
+           var doc = SyncJSON.object(planData),
+           var markup = doc["markup"] as? [String: Any] {
+            if var sources = markup["sources"] as? [[String: Any]] {
+                sources.removeAll { ($0["id"] as? String) == p.id }
+                markup["sources"] = sources
+            }
+            if var readings = markup["readings"] as? [[String: Any]] {
+                readings.removeAll { ($0["id"] as? String) == p.id }
                 markup["readings"] = readings
+                var meta = JobFiles.readMeta(folder) ?? job
+                meta.readingCount = readings.filter { ($0["kind"] as? String) == "reading" }.count
+                try? JobFiles.writeMeta(meta, folder)
             }
             doc["markup"] = markup
-            doc["updatedAt"] = takenAt
+            doc["updatedAt"] = PlanDocument.iso(Date())
             try? PlanDocument.data(doc).write(to: folder.planURL, options: .atomic)
-
-            var meta = JobFiles.readMeta(folder) ?? job
-            meta.readingCount = ((markup["readings"] as? [[String: Any]]) ?? []).count
-            try? JobFiles.writeMeta(meta, folder)
             JobStore.shared.reload()
+            syncCenter.jobChanged(job.id)
         }
-
-        photos.insert(WalkthroughPhotoRecord(
-            id: id, tag: tag, roomName: roomName, value: value,
-            material: material, note: note, file: previewRel, takenAt: takenAt
-        ), at: 0)
-        DS.Haptic.save()
-        syncCenter.jobChanged(job.id)
     }
 
     private func centerOfRoom(named name: String) -> [Double] {
@@ -524,12 +709,21 @@ struct ManualWalkthroughView: View {
                 note: (r["note"] as? String) ?? "", file: file, takenAt: (r["takenAt"] as? String) ?? ""
             ))
         }
-        photos = loaded.reversed()
-    }
-
-    private func loadThumb(_ rel: String) -> UIImage? {
-        guard let data = try? Data(contentsOf: folder.url.appendingPathComponent(rel)) else { return nil }
-        return UIImage(data: data)
+        let ordered = Array(loaded.reversed())
+        photos = ordered
+        let f = folder
+        Task {
+            let decoded = await Task.detached(priority: .utility) { () -> [String: UIImage] in
+                var map: [String: UIImage] = [:]
+                for p in ordered {
+                    if let d = try? Data(contentsOf: f.url.appendingPathComponent(p.file)), let img = UIImage(data: d) {
+                        map[p.id] = img
+                    }
+                }
+                return map
+            }.value
+            thumbs = decoded
+        }
     }
 
     private func photoTitle(_ p: WalkthroughPhotoRecord) -> String {
@@ -542,15 +736,21 @@ struct ManualWalkthroughView: View {
     }
 
     private func finishAndOpenPlan(submit: Bool) {
-        if recorder.isRecordingJob(folder) {
-            recorder.stop()
-            transcribeLatestVoice()
+        guard !finishing else { return }
+        finishing = true
+        let wasRecording = recorder.isRecordingJob(folder)
+        if wasRecording { recorder.stop() }
+        Task {
+            if wasRecording {
+                await VoiceRecorder.shared.waitForConversions()
+            }
+            persistRoomsAndPlan()
+            if submit {
+                syncCenter.submitJobToOffice(job.id)
+            }
+            finishing = false
+            onDone(job.id)
         }
-        persistRoomsAndPlan()
-        if submit {
-            syncCenter.submitJobToOffice(job.id)
-        }
-        onDone(job.id)
     }
 }
 
@@ -612,6 +812,7 @@ struct ScopeOfWorksSection: View {
 
 struct ManualPlanMiniCanvas: View {
     let rooms: [ManualRoomSpec]
+    var affectedRoomIDs: Set<String> = []
 
     var body: some View {
         Canvas { ctx, size in
@@ -634,7 +835,8 @@ struct ManualPlanMiniCanvas: View {
                     width: r.widthM * scale,
                     height: r.lengthM * scale
                 )
-                ctx.fill(Path(rect), with: .color(DS.Color.accent.opacity(0.10)))
+                let fill = affectedRoomIDs.contains(r.id) ? DS.Color.source.opacity(0.22) : DS.Color.accent.opacity(0.10)
+                ctx.fill(Path(rect), with: .color(fill))
                 ctx.stroke(Path(rect), with: .color(Color(.label)), lineWidth: 2)
                 let label = Text("\(r.name)\n\(String(format: "%.1f×%.1fm", r.widthM, r.lengthM))")
                     .font(.system(size: 11, weight: .semibold))
@@ -662,6 +864,7 @@ struct ManualRoomEditorSheet: View {
     @State private var attachRoomID: String?
     @State private var attachEdge: ManualEdge = .east
     @State private var addDoorEdge: ManualEdge? = .south
+    @FocusState private var focusedField: Bool
 
     var body: some View {
         NavigationStack {
@@ -690,6 +893,7 @@ struct ManualRoomEditorSheet: View {
                         Spacer()
                         TextField("2.4", text: $widthText)
                             .keyboardType(.decimalPad)
+                            .focused($focusedField)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 90)
                     }
@@ -698,6 +902,7 @@ struct ManualRoomEditorSheet: View {
                         Spacer()
                         TextField("1.8", text: $lengthText)
                             .keyboardType(.decimalPad)
+                            .focused($focusedField)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 90)
                     }
@@ -706,6 +911,7 @@ struct ManualRoomEditorSheet: View {
                         Spacer()
                         TextField("2.4", text: $ceilingText)
                             .keyboardType(.decimalPad)
+                            .focused($focusedField)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 90)
                     }
@@ -750,6 +956,10 @@ struct ManualRoomEditorSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: commit).fontWeight(.semibold)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { focusedField = false }
                 }
             }
             .onAppear {
@@ -815,13 +1025,15 @@ struct PhotoTagSheet: View {
     @State private var readingText = ""
     @State private var material = "wall"
     @State private var note = ""
+    @State private var previewImage: UIImage?
+    @FocusState private var readingFocused: Bool
 
     private let materials = ["wall", "skirting", "floor", "ceiling", "cabinetry", "other"]
 
     var body: some View {
         NavigationStack {
             Form {
-                if let ui = UIImage(data: imageData) {
+                if let ui = previewImage {
                     Section {
                         Image(uiImage: ui)
                             .resizable()
@@ -853,6 +1065,7 @@ struct PhotoTagSheet: View {
                             Spacer()
                             TextField("e.g. 48", text: $readingText)
                                 .keyboardType(.decimalPad)
+                                .focused($readingFocused)
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 100)
                         }
@@ -876,9 +1089,20 @@ struct PhotoTagSheet: View {
                     }
                     .fontWeight(.semibold)
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { readingFocused = false }
+                }
             }
             .onAppear {
                 if roomName.isEmpty, let first = roomNames.first { roomName = first }
+                if previewImage == nil {
+                    let data = imageData
+                    Task.detached(priority: .userInitiated) {
+                        let img = UIImage(data: data)
+                        await MainActor.run { previewImage = img }
+                    }
+                }
             }
         }
     }

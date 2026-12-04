@@ -128,7 +128,7 @@ struct OverlayPainter {
     }
 
     func draw(_ marks: [OverlayMark], reticleLabel: String?, pass: OverlayPass = .over) {
-        let plan = OverlayLayout.plan(marks, projector: proj, reticleLabel: reticleLabel, measure: measure)
+        let plan = pass == .over ? OverlayLayout.plan(marks, projector: proj, reticleLabel: reticleLabel, measure: measure) : OverlayLayout.Plan()
         let order: (OverlayMark) -> Int = { m in
             switch m.style {
             case .airflowCone: return -1
@@ -609,18 +609,20 @@ struct OverlayPainter {
         switch type {
         case "carpet"?:
             var dots = Path()
+            let area = max(0.25, (x1 - x0) * (z1 - z0))
+            let step = max(0.09, sqrt(area / 450.0))
             var i = 0
             var z = z0
             while z <= z1 {
-                var x = x0 + (i % 2 == 0 ? 0 : 0.035)
+                var x = x0 + (i % 2 == 0 ? 0 : step * 0.5)
                 while x <= x1 {
                     if let s = proj.project(WorldVec(x, y, z)) {
                         let r = (i + Int(x * 100)) % 3 == 0 ? 0.9 : 1.1
                         dots.addEllipse(in: CGRect(x: s.x - r, y: s.y - r, width: r * 2, height: r * 2))
                     }
-                    x += 0.07
+                    x += step
                 }
-                z += 0.07
+                z += step
                 i += 1
             }
             g.fill(dots, with: .color(.white.opacity(0.5)))
