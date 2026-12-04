@@ -399,12 +399,15 @@ enum PlanBuilder {
                 mergedWalls[i].wall.a = existing.a + eu * newLo + latShift
                 mergedWalls[i].wall.b = existing.a + eu * newHi + latShift
                 mergedWalls[i].wall.height = max(existing.height, w.height)
-                mergedWalls[i].surfaceIds.insert(w.surfaceId)
+                if let sid = w.surfaceId {
+                    mergedWalls[i].surfaceIds.insert(sid)
+                }
                 didMerge = true
                 break
             }
             if !didMerge {
-                mergedWalls.append((w, [w.surfaceId]))
+                let ids: Set<UUID> = w.surfaceId.map { [$0] } ?? []
+                mergedWalls.append((w, ids))
             }
         }
 

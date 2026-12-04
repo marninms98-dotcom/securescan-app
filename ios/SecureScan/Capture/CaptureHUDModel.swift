@@ -1150,7 +1150,7 @@ final class CaptureHUDModel: ObservableObject {
     }
 
     private func currentCameraPos() -> WorldVec? {
-        engine.cameraPosition() ?? aim.camera
+        engine.cameraPosition() ?? engine.aimSample()?.camera
     }
 
     /// The saved marks with the review's selection highlighted.
