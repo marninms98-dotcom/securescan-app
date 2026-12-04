@@ -547,7 +547,7 @@ final class SyncWordsTests: XCTestCase {
                     ["id": "r1", "value": 18.0, "history": [["visit": "v1", "value": 30.0], ["visit": "v2", "value": 18.0]]],
                 ],
                 "removals": [
-                    ["id": "x1", "done": true, "doneVisit": "v2",
+                    ["id": "x1", "status": "done", "doneVisit": "v2",
                      "photos": [["stage": "before", "photo": "photos/x1-1.jpg"], ["stage": "after", "photo": "photos/x1-2.jpg"]]],
                 ],
                 "equipment": [
@@ -562,7 +562,7 @@ final class SyncWordsTests: XCTestCase {
                     ["id": "r1", "value": 30.0],
                 ],
                 "removals": [
-                    ["id": "x1", "done": false,
+                    ["id": "x1", "status": "proposed",
                      "photos": [["stage": "before", "photo": "photos/x1-1.jpg"]]],
                 ],
                 "equipment": [
@@ -576,7 +576,8 @@ final class SyncWordsTests: XCTestCase {
         let hist = readings?.first?["history"] as? [[String: Any]]
         XCTAssertEqual(hist?.count, 2)
         let removals = markup?["removals"] as? [[String: Any]]
-        XCTAssertEqual(removals?.first?["done"] as? Bool, true)
+        XCTAssertEqual(removals?.first?["status"] as? String, "done")
+        XCTAssertEqual(removals?.first?["doneVisit"] as? String, "v2")
         let remPhotos = removals?.first?["photos"] as? [[String: Any]]
         XCTAssertEqual(remPhotos?.count, 2)
         let equipment = markup?["equipment"] as? [[String: Any]]

@@ -366,55 +366,9 @@ enum PlanBuilder {
         let transform = PlanTransform(angle: -phi, offset: offset)
         g.transform = transform
 
-        // 6b. Merge coincident partition walls scanned from adjacent rooms so shared
-        // walls stay single two-sided partitions (accurate lining/skirting & doorway flow).
-        var mergedWalls: [(wall: WorkWall, surfaceIds: Set<UUID>)] = []
-        let cos10 = cos(10.0 * .pi / 180.0)
-        for w in walls {
-            let v = w.b - w.a
-            let len = simd_length(v)
-            guard len > 0.05 else { continue }
-            let u = v / len
-            var didMerge = false
-            for i in mergedWalls.indices {
-                let existing = mergedWalls[i].wall
-                guard existing.roomIndex != w.roomIndex else { continue }
-                let ev = existing.b - existing.a
-                let elen = simd_length(ev)
-                guard elen > 0.05 else { continue }
-                let eu = ev / elen
-                guard abs(simd_dot(u, eu)) >= cos10 else { continue }
-                let en = PlanVec(-eu.y, eu.x)
-                let da = simd_dot(w.a - existing.a, en)
-                let db = simd_dot(w.b - existing.a, en)
-                guard abs(da) <= 0.16 && abs(db) <= 0.16 else { continue }
-                let pa = simd_dot(w.a - existing.a, eu)
-                let pb = simd_dot(w.b - existing.a, eu)
-                let lo = min(pa, pb), hi = max(pa, pb)
-                let overlap = min(elen, hi) - max(0, lo)
-                guard overlap >= 0.25 else { continue }
-                // Merge onto the averaged centerline spanning the union.
-                let newLo = min(0, lo), newHi = max(elen, hi)
-                let latShift = ((da + db) * 0.25) * en
-                mergedWalls[i].wall.a = existing.a + eu * newLo + latShift
-                mergedWalls[i].wall.b = existing.a + eu * newHi + latShift
-                mergedWalls[i].wall.height = max(existing.height, w.height)
-                if let sid = w.surfaceId {
-                    mergedWalls[i].surfaceIds.insert(sid)
-                }
-                didMerge = true
-                break
-            }
-            if !didMerge {
-                let ids: Set<UUID> = w.surfaceId.map { [$0] } ?? []
-                mergedWalls.append((w, ids))
-            }
-        }
-
-        // 7. Final walls.
-        g.walls = mergedWalls.enumerated().map { i, entry in
-            PlanWall(id: "w\(i + 1)", a: entry.wall.a + offset, b: entry.wall.b + offset,
-                     height: entry.wall.height, roomIndex: entry.wall.roomIndex)
+        // 7. Final walls (keep each room's inner wall faces intact so room loops stay closed).
+        g.walls = walls.enumerated().map { i, w in
+            PlanWall(id: "w\(i + 1)", a: w.a + offset, b: w.b + offset, height: w.height, roomIndex: w.roomIndex)
         }
 
         // 8. Rooms.
@@ -427,7 +381,7 @@ enum PlanBuilder {
                                     area: abs(signedArea(poly))))
         }
 
-        // 9. Openings, attached to walls (deduplicating double-scanned doorways on merged shared walls).
+        // 9. Openings, attached to walls (deduplicating overlapping openings on the same wall).
         var oi = 0
         for (ri, room) in rooms.enumerated() {
             let groups: [([PBSurface], String)] = [(room.doors, "door"), (room.windows, "window"), (room.openings, "opening")]
@@ -437,7 +391,7 @@ enum PlanBuilder {
                     var a = transform.point(WorldVec(seg.a.x, 0, seg.a.y))
                     var b = transform.point(WorldVec(seg.b.x, 0, seg.b.y))
                     var wallIndex: Int? = nil
-                    if let pid = s.parentId, let idx = mergedWalls.firstIndex(where: { $0.surfaceIds.contains(pid) }) {
+                    if let pid = s.parentId, let idx = walls.firstIndex(where: { $0.surfaceId == pid }) {
                         wallIndex = idx
                     } else {
                         wallIndex = nearestWall(to: (a + b) / 2, walls: g.walls, maxDistance: openingNearestWallMax)?.index

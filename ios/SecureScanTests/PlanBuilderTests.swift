@@ -393,21 +393,24 @@ final class PlanBuilderTests: XCTestCase {
         XCTAssertEqual(AddressFormatter.format(number: nil, street: nil, suburb: nil, state: nil), "")
     }
 
-    func testCoincidentSharedWallMergedAcrossRooms() {
-        // Two rooms scanned separately sharing the exact wall along x = 3.0 from y = 0..3
-        // (separated by 10 cm wall thickness: room A at x = 2.95, room B at x = 3.05).
+    func testPartitionFacesStayClosedAndDuplicateOpeningsDeduplicated() {
+        // Two rooms separated by a 10 cm stud partition (x = 2.95 and x = 3.05):
+        // each room keeps its own closed inner wall loop, and duplicate doors on the same wall deduplicate.
         var roomA = PBRoom()
         let ptsA: [PlanVec] = [[0, 0], [2.95, 0], [2.95, 3], [0, 3]]
         for i in 0..<4 { roomA.walls.append(wall(ptsA[i], ptsA[(i + 1) % 4], id: 100 + i)) }
+        var door1 = wall([2.95, 1.0], [2.95, 1.9], id: 300)
+        door1.parentId = roomA.walls[1].id
+        var door2 = wall([2.95, 1.05], [2.95, 1.85], id: 301)
+        door2.parentId = roomA.walls[1].id
+        roomA.doors = [door1, door2]
 
         var roomB = PBRoom()
         let ptsB: [PlanVec] = [[3.05, 0], [6, 0], [6, 3], [3.05, 3]]
         for i in 0..<4 { roomB.walls.append(wall(ptsB[i], ptsB[(i + 1) % 4], id: 200 + i)) }
 
         let g = PlanBuilder.build(rooms: [roomA, roomB], readings: [])
-        // The two opposing faces of the shared wall at x ~= 3.0 must merge into a single wall
-        // (total 7 walls rather than 8, or merged along x ~= 3.0).
-        let sharedVertical = g.walls.filter { abs($0.a.x - $0.b.x) < 0.05 && $0.a.x > 2.5 && $0.a.x < 3.5 }
-        XCTAssertEqual(sharedVertical.count, 1, "Expected 1 merged shared wall near x=3, got \(sharedVertical.count)")
+        XCTAssertEqual(g.walls.count, 8)
+        XCTAssertEqual(g.openings.count, 1)
     }
 }
