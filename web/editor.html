@@ -7261,7 +7261,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
           ['Inspection date', inspected != null ? fmtDay(inspected) : ''], ['Inspected by', visit.by || rep.preparedBy],
           ['Cause', F.cause.title], ['Cause status', cs[0], `<span class="rp-sdot ${esc(F.cause.status)}"></span>${esc(cs[0])}`],
           ['Areas affected', areas.join(', ')], ['Highest reading', hi ? `${fmtVal(hi.x.value)}${hi.room ? ', ' + roomName(hi.room).toLowerCase() : ''}` : ''],
-          ['Strip-out', rems.length ? `About ${remA.toFixed(1)} m²${rep.indicativeRemovals ? ' (indicative)' : ''}` : 'None proposed'], ['Drying', F.dryingDays ? `Up to ${F.dryingDays} day${F.dryingDays === 1 ? '' : 's'}${eqP.length ? ': ' + equipCounts(eqP) : ''}` : (eqP.length ? equipCounts(eqP) : 'None proposed')],
+          ['Strip-out', (() => { const fl = m.removals.filter(isFloorRemoval).map(x => floorRemovalQty(doc, geo, x)), flA = fl.reduce((a, q) => a + q.m2, 0), parts = []; if (rems.length) parts.push(`About ${remA.toFixed(1)} m² of wall lining`); if (fl.length) parts.push(`${rems.length ? 'about ' : 'About '}${flA.toFixed(1)} m² of flooring`); return parts.length ? parts.join(', ') + (rep.indicativeRemovals ? ' (indicative)' : '') : 'None proposed'; })()], ['Drying', F.dryingDays ? `Up to ${F.dryingDays} day${F.dryingDays === 1 ? '' : 's'}${eqP.length ? ': ' + equipCounts(eqP) : ''}` : (eqP.length ? equipCounts(eqP) : 'None proposed')],
           ...(F.quoteRef ? [['Quote', F.quoteRef]] : [])])),
         sect('Cause of damage', F.cause.text ? `<div class="rp-sbody">${F.cause.text.split(/\n\s*\n/).map(x => `<p>${esc(x)}</p>`).join('')}</div>` : none),
         ...(mmBlock ? [mmBlock] : []),
