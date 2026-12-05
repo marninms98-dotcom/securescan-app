@@ -4032,7 +4032,7 @@ function buildScopeSheet(doc, geo) {
       h += `<tr><td><b>${r.n}${r.reference ? 'R' : ''}</b></td><td>${loc}</td><td>${esc(r.material || '—')}</td><td class="num">${isNum(r.height) ? Math.round(r.height * 1000) + ' mm' : '—'}</td><td class="num"><b>${fmtVal(isNum(r.value) ? Number(r.value) : null)}</b></td>` +
         `<td><span class="ps-dot ${st}"></span>${STATUS_LABEL[st]}</td><td>${esc(r.note || '')}</td><td>${isImageURL(r.photo) ? `<img class="ps-thumb" src="${esc(r.photo)}" alt="">` : ''}</td></tr>`;
     }
-    h += `</tbody></table><p class="ps-note">Readings are as displayed by the meter and are comparative; reference readings are taken from unaffected areas of the same material.${m.meter ? ' Meter: ' + esc(m.meter) + '.' : ''} Status bands (${thr.damp}% / ${thr.wet}%) are this job's display thresholds, not an industry standard.</p>`;
+    h += `</tbody></table><p class="ps-note">${refWording(m.readings)}${m.meter ? ' Meter: ' + esc(m.meter) + '.' : ''} Status bands (${thr.damp}% / ${thr.wet}%) are this job's display thresholds, not an industry standard.</p>`;
   }
   const notes = sortedNotes(m);
   if (notes.length) {
@@ -6222,7 +6222,7 @@ function mcpExport(doc, geo) {
     job: {
       id: doc.id || null, address: doc.address || '', jobRef: doc.jobRef || '',
       createdAt: doc.createdAt || null, updatedAt: doc.updatedAt || null, submittedAt: doc.submittedAt || null,
-      planSource: doc.planSource || 'lidar', meter: m.meter || null, thresholds: thr,
+      planSource: planSourceOf(doc), meter: m.meter || null, thresholds: thr,
       roomCount: geo.rooms.length, totalFloorAreaM2: round2(geo.rooms.reduce((s, r) => s + r.area, 0))
     },
     visits: vs.map(v => ({ id: v.id, n: v.n, type: v.type, label: v.label || VISIT_TYPES[v.type], date: v.date || null, by: v.by || '' })),
@@ -6798,6 +6798,19 @@ async function flattenPhotoMarkups(root, scale) {
     n++;
   }
   return n;
+}
+/* Where the floor plan came from. A plan saved by the app's manual walkthrough carries
+   scanSource "manual" and no planSource: it is not a LiDAR scan and must never be called one. */
+function planSourceOf(doc) {
+  if (doc && doc.planSource) return doc.planSource;
+  return doc && doc.scanSource === 'manual' ? 'manual' : 'lidar';
+}
+/* The reference-reading sentence states what was done, not what should have been. */
+function refWording(readings) {
+  const taken = (readings || []).some(r => r && r.reference && r.kind !== 'photo');
+  return taken
+    ? 'Readings are as displayed by the meter and are comparative; reference readings are taken from unaffected areas of the same material.'
+    : 'Readings are as displayed by the meter and are comparative; no dry reference reading was taken at this visit.';
 }
 async function reportHTMLFlat(kind) {
   const html = reportHTML(kind);
@@ -7618,11 +7631,13 @@ function buildReport(baseDoc, geo, host, vid, kind) {
   if (rep.include.method) {
     const items = [
       m.meter ? `Moisture readings were taken with: ${esc(m.meter)}.` : 'The moisture meter used was not recorded.',
-      'Readings are as displayed by the meter and are comparative; reference readings are taken from unaffected areas of the same material.',
+      refWording(m.readings),
       `Status colours use this job's display thresholds (elevated from ${thr.damp}%, wet from ${thr.wet}%). They are a display aid only and not an industry standard.`,
       'The moisture line joins the points marked on site along each wall; it is not extended beyond the outermost points and does not interpolate readings.',
       ...(mm && mm.hasSpread ? ['Indicative moisture spread combines the recorded water source, scoper scrub/boundary marks, and meter readings to visualise approximate migration. Modelled and scrubbed zones are indicative only and are confirmed on site during works.'] : affected.some(a => a.method === 'scrub' || a.indicative) ? ['Scrubbed or indicative affected areas show the scoper’s on-site visual/tactile extent of moisture migration and are confirmed during works.'] : []),
-      doc.planSource === 'drawing' ? "No LiDAR scan was taken. The floor plan is traced from the builder's drawing, so room sizes and the positions of readings are approximate." : 'Floor plans and dimensions come from a LiDAR scan of the property and are approximate.',
+      planSourceOf(doc) === 'drawing' ? "No LiDAR scan was taken. The floor plan is traced from the builder's drawing, so room sizes and the positions of readings are approximate."
+        : planSourceOf(doc) === 'manual' ? 'No LiDAR scan was taken. The floor plan was drawn by hand on site, so room sizes and the positions of readings are approximate.'
+        : 'Floor plans and dimensions come from a LiDAR scan of the property and are approximate.',
       ...(multi ? [`Return visits re-measure the same points. Each point's values are shown only for the visits on which it was measured; nothing is estimated between visits or between points. The drying goal (${esc(goalOf(baseDoc).label)}) is this job's display aid, not a standard.`] : []),
       `Report generated ${esc(fmtDay(Date.now()))} with SecureScan.`
     ];

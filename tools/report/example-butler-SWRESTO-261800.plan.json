@@ -1,0 +1,1123 @@
+{
+ "id": "2d99f008-960d-4fd1-8515-52e233774ba3",
+ "version": 1,
+ "address": "U4, 6 Chipping Cres, Butler WA 6036",
+ "jobRef": "SWRESTO-261800",
+ "scanSource": "manual",
+ "createdAt": "2026-12-04T00:54:06Z",
+ "submittedAt": "2026-12-04T01:58:48Z",
+ "rooms": [
+  {
+   "id": "r1-477d",
+   "name": "Bathroom",
+   "polygon": [
+    [
+     0,
+     0
+    ],
+    [
+     2.41,
+     0
+    ],
+    [
+     2.41,
+     1.57
+    ],
+    [
+     0,
+     1.57
+    ]
+   ]
+  },
+  {
+   "id": "r1-shower",
+   "name": "Shower",
+   "polygon": [
+    [
+     2.41,
+     0
+    ],
+    [
+     3.31,
+     0
+    ],
+    [
+     3.31,
+     1.57
+    ],
+    [
+     2.41,
+     1.57
+    ]
+   ]
+  },
+  {
+   "id": "r2-robe",
+   "name": "Robe",
+   "polygon": [
+    [
+     0.92,
+     1.57
+    ],
+    [
+     3.31,
+     1.57
+    ],
+    [
+     3.31,
+     2.17
+    ],
+    [
+     0.92,
+     2.17
+    ]
+   ]
+  },
+  {
+   "id": "r2-7feb",
+   "name": "Bedroom",
+   "polygon": [
+    [
+     0,
+     1.57
+    ],
+    [
+     0.92,
+     1.57
+    ],
+    [
+     0.92,
+     2.17
+    ],
+    [
+     3.31,
+     2.17
+    ],
+    [
+     3.31,
+     6.27
+    ],
+    [
+     0,
+     6.27
+    ]
+   ]
+  }
+ ],
+ "walls": [
+  {
+   "a": [
+    0,
+    0
+   ],
+   "b": [
+    3.31,
+    0
+   ],
+   "id": "w1",
+   "height": 2.4
+  },
+  {
+   "a": [
+    0,
+    1.57
+   ],
+   "b": [
+    3.31,
+    1.57
+   ],
+   "id": "w2",
+   "height": 2.4
+  },
+  {
+   "a": [
+    0,
+    0
+   ],
+   "b": [
+    0,
+    1.57
+   ],
+   "id": "w3",
+   "height": 2.4
+  },
+  {
+   "a": [
+    3.31,
+    0
+   ],
+   "b": [
+    3.31,
+    1.57
+   ],
+   "id": "w4",
+   "height": 2.4
+  },
+  {
+   "a": [
+    0,
+    6.27
+   ],
+   "b": [
+    3.31,
+    6.27
+   ],
+   "id": "w5",
+   "height": 2.4
+  },
+  {
+   "a": [
+    0,
+    1.57
+   ],
+   "b": [
+    0,
+    6.27
+   ],
+   "id": "w6",
+   "height": 2.4
+  },
+  {
+   "a": [
+    3.31,
+    1.57
+   ],
+   "b": [
+    3.31,
+    6.27
+   ],
+   "id": "w7",
+   "height": 2.4
+  },
+  {
+   "a": [
+    0.92,
+    2.17
+   ],
+   "b": [
+    3.31,
+    2.17
+   ],
+   "id": "w8",
+   "height": 2.4
+  },
+  {
+   "a": [
+    0.92,
+    1.57
+   ],
+   "b": [
+    0.92,
+    2.17
+   ],
+   "id": "w9",
+   "height": 2.4
+  }
+ ],
+ "openings": [
+  {
+   "a": [
+    0.1,
+    1.57
+   ],
+   "b": [
+    0.92,
+    1.57
+   ],
+   "id": "o1",
+   "sill": 0,
+   "type": "door",
+   "height": 2.04,
+   "wallId": "w2"
+  },
+  {
+   "a": [
+    1.245,
+    6.27
+   ],
+   "b": [
+    2.065,
+    6.27
+   ],
+   "id": "o2",
+   "sill": 0,
+   "type": "door",
+   "height": 2.04,
+   "wallId": "w5"
+  },
+  {
+   "a": [
+    3.31,
+    0.3
+   ],
+   "b": [
+    3.31,
+    1.3
+   ],
+   "id": "o3",
+   "sill": 1.5,
+   "type": "window",
+   "height": 0.6,
+   "wallId": "w4"
+  },
+  {
+   "a": [
+    1.02,
+    2.17
+   ],
+   "b": [
+    3.21,
+    2.17
+   ],
+   "id": "o4",
+   "sill": 0,
+   "type": "opening",
+   "height": 2.1,
+   "wallId": "w8"
+  }
+ ],
+ "objects": [
+  {
+   "id": "ob1",
+   "category": "sink",
+   "center": [
+    0.55,
+    0.27
+   ],
+   "size": [
+    0.9,
+    0.46
+   ],
+   "rotation": 0
+  },
+  {
+   "id": "ob2",
+   "category": "toilet",
+   "center": [
+    1.8,
+    0.36
+   ],
+   "size": [
+    0.38,
+    0.66
+   ],
+   "rotation": 0
+  }
+ ],
+ "markup": {
+  "thresholds": {
+   "damp": 10,
+   "wet": 20
+  },
+  "report": {
+   "title": "Water Damage Assessment",
+   "type": "initial",
+   "preparedBy": "Jean Crous, SecureWorks Group",
+   "preparedFor": "ML Builders",
+   "claimRef": "MLR-41649 / PO-66172",
+   "indicativeRemovals": true,
+   "approximate": true,
+   "include": {
+    "isometric": false,
+    "roomPages": false,
+    "unfoldedRooms": false,
+    "elevations": true,
+    "notes": true,
+    "readingsTable": true,
+    "method": true,
+    "quotation": false
+   },
+   "findings": {
+    "cause": {
+     "title": "Burst cold water pipe to the main bathroom shower",
+     "status": "reported",
+     "text": "The builder's work order reports a burst cold water pipe to the right-hand side of the shower in the main bathroom, now repaired. On site the pipework is exposed through an opening above the shower tiles at about 2.2 m. Water appears to have run down the wall from that height.\n\nWe did not carry out or test the repair."
+    },
+    "found": [
+     {
+      "area": "Main bathroom, wall beside the shower",
+      "text": "Wet along the wall base",
+      "readings": "30 to 54%"
+     },
+     {
+      "area": "Shared bathroom and bedroom wall",
+      "text": "Wet at 900 mm",
+      "readings": "42%"
+     },
+     {
+      "area": "Above the shower tiles",
+      "text": "Opening in the wall finish, pipework exposed, brick behind",
+      "readings": "See photo"
+     },
+     {
+      "area": "Bedroom, built-in robe",
+      "text": "Carpet soaked. Wall behind the shelving reported soft",
+      "readings": "Not metered"
+     },
+     {
+      "area": "Bedroom carpet",
+      "text": "Extent beyond the robe not confirmed",
+      "readings": "Not metered"
+     }
+    ],
+    "affected": [
+     {
+      "area": "Main bathroom",
+      "material": "Paint and white set on rendered brick",
+      "extent": "Wall beside the shower, to about 1.5 m"
+     },
+     {
+      "area": "Main bathroom",
+      "material": "Skirting",
+      "extent": "Along the same wall"
+     },
+     {
+      "area": "Bedroom robe",
+      "material": "Carpet and underlay",
+      "extent": "Robe floor"
+     },
+     {
+      "area": "Bedroom robe",
+      "material": "Shelf and wall behind",
+      "extent": "Behind the shower"
+     },
+     {
+      "area": "Bedroom",
+      "material": "Carpet",
+      "extent": "To be confirmed"
+     }
+    ],
+    "open": [
+     "No dry reference reading was taken. Readings are comparative.",
+     "How high the moisture reaches on the bathroom wall. One reading at 900 mm.",
+     "Robe wall, shelf and carpet were not metered.",
+     "Bedroom carpet: patch or full removal.",
+     "Second bathroom, dried about four months ago, was not metered."
+    ],
+    "recommend": [
+     {
+      "step": "Leak repair",
+      "text": "Burst pipe repaired before our visit, as reported by the builder.",
+      "by": "Plumber"
+     },
+     {
+      "step": "Strip-out, bathroom",
+      "text": "Skirting off. Paint and white set scraped back beside the shower to about 1.5 m. Render stays.",
+      "by": "SecureWorks"
+     },
+     {
+      "step": "Strip-out, robe",
+      "text": "Robe emptied, shelf out, wet carpet and underlay lifted. Two air movers on the wall behind the bathroom, tiles stay. Scraped on this side only if readings call for it.",
+      "by": "SecureWorks"
+     },
+     {
+      "step": "Drying",
+      "text": "Up to 5 days. Equipment as per drying plan below.",
+      "by": "SecureWorks"
+     },
+     {
+      "step": "Monitoring",
+      "text": "One check-up visit, then final readings and completion report. Equipment removed at 10% or below.",
+      "by": "SecureWorks"
+     }
+    ],
+    "excluded": [
+     "Plumbing repair and pressure test.",
+     "Re-setting, painting, skirting, robe and carpet reinstatement.",
+     "Second bathroom and other areas from the earlier claim.",
+     "Mould testing."
+    ],
+    "programme": [],
+    "dryingDays": 5,
+    "quoteRef": ""
+   },
+   "wording": [
+    [
+     "Remove other",
+     "Scrape paint and white set"
+    ],
+    [
+     ">Other<",
+     ">Paint and white set<"
+    ]
+   ],
+   "readingPhotosIntro": "The meter display at each reading on the bathroom wall. Numbers match the floor plan, the wall elevation and the readings table. Reading 7 (42% at 900 mm) was entered in the app without a photo."
+  },
+  "sources": [
+   {
+    "id": "smx8c4u0fi6tw",
+    "pos": [
+     2.5,
+     1.57
+    ],
+    "side": -1,
+    "label": "Burst cold water pipe to the shower (reported, repaired)",
+    "wallT": 0.755,
+    "height": 2.2,
+    "source": "manual",
+    "wallId": "w2",
+    "takenAt": "2026-12-04T01:58:57Z"
+   }
+  ],
+  "equipment": [
+   {
+    "id": "e1",
+    "type": "airMover",
+    "label": "AM-01",
+    "pos": [
+     1.2,
+     1.1
+    ],
+    "dir": [
+     1,
+     0.25
+    ],
+    "status": "planned",
+    "placed": "v1",
+    "removed": null,
+    "note": "Along the scraped wall"
+   },
+   {
+    "id": "e2",
+    "type": "airMover",
+    "label": "AM-02",
+    "pos": [
+     2.05,
+     1.05
+    ],
+    "dir": [
+     0.5,
+     1
+    ],
+    "status": "planned",
+    "placed": "v1",
+    "removed": null,
+    "note": "Onto the wall base at the shower"
+   },
+   {
+    "id": "e3",
+    "type": "airMover",
+    "label": "AM-03",
+    "pos": [
+     1.75,
+     1.9
+    ],
+    "dir": [
+     0,
+     -1
+    ],
+    "status": "planned",
+    "placed": "v1",
+    "removed": null,
+    "note": "In the robe, behind the scraped wall"
+   },
+   {
+    "id": "e4",
+    "type": "airMover",
+    "label": "AM-04",
+    "pos": [
+     2.86,
+     1.9
+    ],
+    "dir": [
+     0,
+     -1
+    ],
+    "status": "planned",
+    "placed": "v1",
+    "removed": null,
+    "note": "In the robe, behind the shower"
+   },
+   {
+    "id": "e5",
+    "type": "dehumidifier",
+    "label": "DH-01",
+    "pos": [
+     0.5,
+     2.55
+    ],
+    "dir": [
+     0,
+     1
+    ],
+    "status": "planned",
+    "placed": "v1",
+    "removed": null,
+    "note": "By the bathroom door. Bathroom door open, bedroom closed"
+   }
+  ],
+  "affected": [],
+  "floors": [
+   {
+    "id": "f1",
+    "polygon": [
+     [
+      0,
+      0
+     ],
+     [
+      3.31,
+      0
+     ],
+     [
+      3.31,
+      1.57
+     ],
+     [
+      0,
+      1.57
+     ]
+    ],
+    "type": "tile",
+    "visit": "v1"
+   },
+   {
+    "id": "f2",
+    "polygon": [
+     [
+      0,
+      1.57
+     ],
+     [
+      3.31,
+      1.57
+     ],
+     [
+      3.31,
+      6.27
+     ],
+     [
+      0,
+      6.27
+     ]
+    ],
+    "type": "carpet",
+    "visit": "v1"
+   }
+  ],
+  "removals": [
+   {
+    "id": "x1",
+    "wallId": "w2",
+    "t0": 0.278,
+    "t1": 0.728,
+    "side": -1,
+    "item": "other",
+    "heightMm": 1500,
+    "status": "proposed",
+    "visit": "v1",
+    "note": "Paint and white set scraped back, render left on. Height and length set on site against the meter."
+   },
+   {
+    "id": "x2",
+    "wallId": "w2",
+    "t0": 0.278,
+    "t1": 0.728,
+    "side": -1,
+    "item": "skirting",
+    "heightMm": 100,
+    "status": "proposed",
+    "visit": "v1",
+    "note": "Skirting off along the same wall."
+   },
+   {
+    "id": "x3",
+    "item": "flooring",
+    "area": [
+     [
+      0.92,
+      1.57
+     ],
+     [
+      3.31,
+      1.57
+     ],
+     [
+      3.31,
+      2.17
+     ],
+     [
+      0.92,
+      2.17
+     ]
+    ],
+    "floorType": "carpet",
+    "underlay": true,
+    "status": "proposed",
+    "visit": "v1",
+    "note": "Robe carpet and underlay lifted. Robe size assumed."
+   }
+  ],
+  "readings": [
+   {
+    "id": "p-3f810886",
+    "n": 1,
+    "pos": [
+     2.2,
+     1.57
+    ],
+    "value": 54,
+    "material": "wall",
+    "note": "Wall beside the shower, just above the skirting. Position along the wall approximate.",
+    "photo": "photos/<file>.jpg",
+    "takenAt": "2026-12-04T01:05:11Z",
+    "height": 0.15,
+    "wallId": "w2",
+    "wallT": 0.665,
+    "side": -1,
+    "reference": false,
+    "source": "manual",
+    "visit": "v1",
+    "cam": [
+     2.2,
+     1.02
+    ]
+   },
+   {
+    "id": "p-f47d3425",
+    "n": 2,
+    "pos": [
+     2.05,
+     1.57
+    ],
+    "value": 52,
+    "material": "wall",
+    "note": "Wall beside the shower, at the skirting line. Position along the wall approximate.",
+    "photo": "photos/<file>.jpg",
+    "takenAt": "2026-12-04T01:05:35Z",
+    "height": 0.1,
+    "wallId": "w2",
+    "wallT": 0.619,
+    "side": -1,
+    "reference": false,
+    "source": "manual",
+    "visit": "v1",
+    "cam": [
+     2.05,
+     1.02
+    ]
+   },
+   {
+    "id": "p-40f7c95c",
+    "n": 3,
+    "pos": [
+     1.4,
+     1.57
+    ],
+    "value": 30,
+    "material": "wall",
+    "note": "Same wall, further from the shower. First digit faint on the display. Position along the wall approximate.",
+    "photo": "photos/<file>.jpg",
+    "takenAt": "2026-12-04T01:10:35Z",
+    "height": 0.15,
+    "wallId": "w2",
+    "wallT": 0.423,
+    "side": -1,
+    "reference": false,
+    "source": "manual",
+    "visit": "v1",
+    "cam": [
+     1.4,
+     1.02
+    ]
+   },
+   {
+    "id": "p-ce01202c",
+    "n": 4,
+    "pos": [
+     1.65,
+     1.57
+    ],
+    "value": 37,
+    "material": "wall",
+    "note": "Same wall at the skirting line. Second digit faint on the display. Position along the wall approximate.",
+    "photo": "photos/<file>.jpg",
+    "takenAt": "2026-12-04T01:26:26Z",
+    "height": 0.1,
+    "wallId": "w2",
+    "wallT": 0.498,
+    "side": -1,
+    "reference": false,
+    "source": "manual",
+    "visit": "v1",
+    "cam": [
+     1.65,
+     1.02
+    ]
+   },
+   {
+    "id": "p-0dae92de",
+    "n": 5,
+    "pos": [
+     2.33,
+     1.57
+    ],
+    "value": 50,
+    "material": "wall",
+    "note": "Wall base right beside the shower screen. Position along the wall approximate.",
+    "photo": "photos/<file>.jpg",
+    "takenAt": "2026-12-04T01:26:40Z",
+    "height": 0.1,
+    "wallId": "w2",
+    "wallT": 0.704,
+    "side": -1,
+    "reference": false,
+    "source": "manual",
+    "visit": "v1",
+    "cam": [
+     2.33,
+     1.02
+    ]
+   },
+   {
+    "id": "p-61381ce1",
+    "n": 6,
+    "pos": [
+     1.85,
+     1.57
+    ],
+    "value": 40,
+    "material": "wall",
+    "note": "Same wall at the skirting line. Position along the wall approximate.",
+    "photo": "photos/<file>.jpg",
+    "takenAt": "2026-12-04T01:26:48Z",
+    "height": 0.1,
+    "wallId": "w2",
+    "wallT": 0.559,
+    "side": -1,
+    "reference": false,
+    "source": "manual",
+    "visit": "v1",
+    "cam": [
+     1.85,
+     1.02
+    ]
+   },
+   {
+    "n": 7,
+    "id": "mmx8c6syv3euj",
+    "pos": [
+     2.125,
+     1.57
+    ],
+    "kind": "reading",
+    "note": "Entered in the app at 900 mm on the shared wall. No photo. Side of the wall not confirmed.",
+    "side": 1,
+    "value": 42,
+    "wallT": 0.642,
+    "height": 0.9,
+    "source": "manual",
+    "wallId": "w2",
+    "takenAt": "2026-12-04T02:00:29Z",
+    "material": "wall",
+    "reference": false,
+    "visit": "v1",
+    "photo": null
+   }
+  ],
+  "photoMarkups": [
+   {
+    "id": "pm1",
+    "title": "Main bathroom: wall beside the shower",
+    "room": "Bathroom",
+    "caption": "Skirting off, then paint and white set scraped back along this wall to about 1.5 m, so the scrape reaches up towards where the water came down from the pipe. The render stays.",
+    "hero": true,
+    "photo": "photos/<file>.jpg",
+    "size": [
+     1040,
+     780
+    ],
+    "shapes": [
+     {
+      "type": "zone",
+      "kind": "removal",
+      "points": [
+       [
+        0.392,
+        0.2755
+       ],
+       [
+        0.749,
+        0.4
+       ],
+       [
+        0.682,
+        0.95
+       ],
+       [
+        0.418,
+        0.655
+       ]
+      ]
+     },
+     {
+      "type": "line",
+      "kind": "cut",
+      "points": [
+       [
+        0.392,
+        0.2755
+       ],
+       [
+        0.749,
+        0.4
+       ]
+      ],
+      "label": "Scrape to about 1.5 m",
+      "labelT": 0.5
+     },
+     {
+      "type": "tag",
+      "at": [
+       0.37,
+       0.105
+      ],
+      "status": "source",
+      "text": "Opening at about 2.2 m. Pipe reported burst and repaired",
+      "label": [
+       0.6,
+       0.11
+      ]
+     },
+     {
+      "type": "tag",
+      "at": [
+       0.447,
+       0.648
+      ],
+      "value": "54%",
+      "status": "wet",
+      "text": "Wall base beside the shower",
+      "label": [
+       0.22,
+       0.86
+      ]
+     },
+     {
+      "type": "tag",
+      "at": [
+       0.575,
+       0.79
+      ],
+      "value": "30%",
+      "status": "wet",
+      "text": "Further along the same wall",
+      "label": [
+       0.87,
+       0.9
+      ]
+     }
+    ]
+   },
+   {
+    "id": "pm5",
+    "title": "Main bathroom: opening above the shower tiles",
+    "room": "Bathroom",
+    "caption": "Opening in the wall finish exposing the pipework. Brick is visible behind the finish. The tape runs from the floor.",
+    "hero": false,
+    "photo": "photos/<file>.jpg",
+    "size": [
+     744,
+     992
+    ],
+    "shapes": [
+     {
+      "type": "tag",
+      "at": [
+       0.708,
+       0.403
+      ],
+      "status": "source",
+      "text": "Pipework exposed, reported burst and repaired",
+      "label": [
+       0.62,
+       0.78
+      ]
+     },
+     {
+      "type": "tag",
+      "at": [
+       0.3,
+       0.585
+      ],
+      "status": "note",
+      "text": "Tape from the floor: about 2.0 m at the top of the tiles",
+      "label": [
+       0.3,
+       0.9
+      ]
+     }
+    ]
+   },
+   {
+    "id": "pm6",
+    "title": "Bedroom: built-in robe behind the bathroom wall",
+    "room": "Bedroom",
+    "caption": "The robe is emptied and the shelf taken out so two air movers can dry the wall behind the bathroom from this side. The shower tiles stay. This side is scraped only if readings on the day call for it.",
+    "hero": false,
+    "photo": "photos/<file>.jpg",
+    "size": [
+     1040,
+     780
+    ],
+    "shapes": [
+     {
+      "type": "tag",
+      "at": [
+       0.625,
+       0.52
+      ],
+      "status": "note",
+      "text": "Wall behind the bathroom dried from here",
+      "label": [
+       0.74,
+       0.47
+      ]
+     },
+     {
+      "type": "tag",
+      "at": [
+       0.36,
+       0.38
+      ],
+      "status": "note",
+      "text": "Contents and shelf out",
+      "label": [
+       0.47,
+       0.13
+      ]
+     },
+     {
+      "type": "tag",
+      "at": [
+       0.615,
+       0.8
+      ],
+      "status": "note",
+      "text": "Robe carpet and underlay lifted",
+      "label": [
+       0.72,
+       0.92
+      ]
+     }
+    ]
+   }
+  ],
+  "meter": "Ozito digital pin moisture meter",
+  "visits": [
+   {
+    "id": "v1",
+    "n": 1,
+    "type": "initial",
+    "label": "Initial assessment",
+    "date": "2026-12-04",
+    "by": "Jean Crous"
+   }
+  ],
+  "currentVisit": "v1",
+  "notes": [
+   {
+    "id": "n1",
+    "t": "2026-12-04T01:00:34Z",
+    "text": "Two rooms affected: the main bathroom and the bedroom with the built-in robe on the shared wall.",
+    "source": "voice",
+    "visit": "v1"
+   },
+   {
+    "id": "n2",
+    "t": "2026-12-04T01:05:57Z",
+    "text": "Water starts at the height of the pipe, about 2.2 m, runs down the wall from there and gradually gets lower.",
+    "source": "voice",
+    "visit": "v1"
+   },
+   {
+    "id": "n3",
+    "t": "2026-12-04T01:08:46Z",
+    "text": "Bathroom wall beside the shower to be scraped back. Whether the whole wall is needed is to be confirmed.",
+    "source": "voice",
+    "visit": "v1"
+   },
+   {
+    "id": "n4",
+    "t": "2026-12-04T01:10:45Z",
+    "text": "Robe contents and shelf to come out. Dry the back of the shower from the robe side so the tiles are not removed.",
+    "source": "voice",
+    "visit": "v1"
+   },
+   {
+    "id": "n5",
+    "t": "2026-12-04T01:23:00Z",
+    "text": "Occupant advised the second bathroom was dried about four months ago. No works proposed there. Occupant raised concern about equipment noise.",
+    "source": "voice",
+    "visit": "v1"
+   },
+   {
+    "id": "n6",
+    "t": "2026-12-04T01:25:29Z",
+    "text": "Drying: three air movers and one dehumidifier for the bathroom, one air mover in the robe.",
+    "source": "voice",
+    "visit": "v1"
+   },
+   {
+    "id": "n7",
+    "t": "2026-12-04T01:37:48Z",
+    "text": "Robe carpet is soaked and comes out. Bedroom carpet: patch or full removal to be clarified.",
+    "source": "voice",
+    "visit": "v1"
+   }
+  ],
+  "buildLog": {
+   "capture": "SecureScan capture 2d99f008-960d-4fd1-8515-52e233774ba3 (revision 38, submitted 2026-12-04T01:58:48Z), as saved by the app. Photos and the 74 voice-note lines are held in SecureScan; photo entries here keep the app's ids, order, times and file names. Nothing in this file has been edited.",
+   "edits": [
+    {
+     "change": "Room 'Lounge' renamed 'Bedroom'",
+     "basis": "Work order and photos 12, 13, 16 (built-in robe)"
+    },
+    {
+     "change": "All ceilings set to 2.4 m",
+     "basis": "Instructed by Marnin. App had 2.40 and 2.43"
+    },
+    {
+     "change": "Bathroom door moved from the middle of the shared wall to the end away from the shower",
+     "basis": "Photos 1 and 15. Position approximate"
+    },
+    {
+     "change": "Shower (900 mm deep), shower window, vanity, toilet and built-in robe (600 mm deep) added to the plan",
+     "basis": "Placed from photos 1, 12, 13, 15 at assumed standard sizes. Not measured"
+    },
+    {
+     "change": "Floor coverings added: tile in the bathroom, carpet in the bedroom and robe",
+     "basis": "Photos"
+    },
+    {
+     "change": "Six moisture readings added (30, 37, 40, 50, 52, 54%)",
+     "basis": "Read from the meter display in app photos 4, 5, 6, 8, 9, 10. Positions along the wall approximate"
+    },
+    {
+     "change": "Context photos are not pinned on the plan (the app saved all 16 at one default spot)",
+     "basis": "Shown as marked-up photos instead"
+    },
+    {
+     "change": "App photos 7 and 11 left off the plan",
+     "basis": "7 is the second bathroom from the earlier claim; 11 duplicates 9"
+    },
+    {
+     "change": "Water source and the app reading moved 370 mm along the shared wall, keeping their spacing",
+     "basis": "Photos 1, 3, 15: the opening sits at the shower screen line"
+    },
+    {
+     "change": "Water source label 'Roof leak' replaced",
+     "basis": "Work order: burst cold water pipe to the shower, repaired"
+    },
+    {
+     "change": "The app's one air mover (saved outside the rooms) replaced by a drying plan of 4 air movers and 1 dehumidifier",
+     "basis": "Assessor's recording (3 air movers and a dehumidifier in the bathroom, 1 air mover in the robe); two air movers in the bathroom and two in the robe, dehumidifier position and open bathroom door set by Marnin"
+    },
+    {
+     "change": "Thresholds set to 10% (dry goal) and 20% (wet)",
+     "basis": "Same as the Nollamara report. App default was 15 and 20"
+    }
+   ]
+  }
+ }
+}

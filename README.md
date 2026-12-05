@@ -25,6 +25,10 @@ no accounts and no cloud.
 > on the iPhone Simulator with a demo job. Scanning, the microphone and
 > sharing have not yet been tried on a real iPhone.
 
+> **Restoration reports:** every inspection report to a builder is built with
+> `node tools/report/build-report.mjs plan.json out.pdf` to the owner-approved
+> Butler standard. See [docs/RESTORATION-REPORT.md](docs/RESTORATION-REPORT.md).
+
 ---
 
 ## Getting it onto your phone
