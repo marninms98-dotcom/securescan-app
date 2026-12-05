@@ -219,6 +219,34 @@ async function inlinePhotos(plan, baseDir, page) {
   }
 }
 
+/**
+ * What stops a plan becoming a Butler-standard report. A capture straight from
+ * the app fails these on purpose: the builder of the report adds the findings,
+ * the three marked-up photos and the number on every meter photo first.
+ */
+export function planProblems(plan) {
+  const m = plan.markup || {};
+  const rep = m.report || {};
+  const problems = [];
+  if (!rep.findings) problems.push("markup.report.findings is missing (docs/RESTORATION-REPORT.md)");
+  if (!rep.claimRef) problems.push("markup.report.claimRef is missing (builder claim ref / PO)");
+  const pms = m.photoMarkups || [];
+  if (pms.length < 3 || pms.length > 4) problems.push(`markup.photoMarkups has ${pms.length} photos: the standard has three (the wet wall, the source, the other side), a fourth only when the job needs it (Gwelup)`);
+  else if (pms.filter((p) => p && p.hero).length !== 1) problems.push("markup.photoMarkups needs exactly one hero photo (hero: true), the cover photo");
+  const readings = m.readings || [];
+  const photoOnly = readings.filter((r) => r && r.kind === "photo");
+  if (photoOnly.length) {
+    problems.push(`markup.readings has ${photoOnly.length} photo-only entries (${photoOnly.map((r) => r.photo || r.id).slice(0, 4).join(", ")}${photoOnly.length > 4 ? ", ..." : ""}): ` +
+      "the app saved these as Overview photos. Turn each meter photo into a reading (value read off the display, wallId, height, a note saying it was read off the photo) or delete it.");
+  }
+  const noValue = readings.filter((r) => r && r.kind !== "photo" && r.kind !== "boundary" && !Number.isFinite(Number(r.value === null ? NaN : r.value)));
+  if (noValue.length) problems.push(`markup.readings ${noValue.map((r) => "#" + (r.n ?? r.id)).join(", ")} have no value: read it off the meter photo or delete the reading`);
+  if (!readings.some((r) => r && Number.isFinite(Number(r.value === null ? NaN : r.value)))) problems.push("markup.readings has no moisture reading with a value");
+  if (!m.meter) problems.push("markup.meter is missing (the meter used, e.g. Ozito digital pin moisture meter)");
+  if (!(m.visits || []).length) problems.push("markup.visits is missing (the attendance: date and who attended)");
+  return problems;
+}
+
 /** The standard's include flags. The plan's own flags are overridden: the standard is fixed. */
 export function standardPlan(plan) {
   const p = JSON.parse(JSON.stringify(plan));
@@ -234,18 +262,16 @@ export function standardPlan(plan) {
 async function main() {
   const args = process.argv.slice(2);
   const ci = args.indexOf("--chrome"); const chromeArg = ci >= 0 ? args.splice(ci, 2)[1] : undefined;
+  const ki = args.indexOf("--check"); const checkOnly = ki >= 0; if (checkOnly) args.splice(ki, 1);
   const [planPath, outPath] = args;
   if (!planPath || !outPath) {
-    console.error("usage: node tools/report/build-report.mjs <plan.json> <out.pdf> [--chrome /path/to/chrome]");
+    console.error("usage: node tools/report/build-report.mjs <plan.json> <out.pdf> [--chrome /path/to/chrome] [--check]");
     process.exit(2);
   }
   const plan = standardPlan(JSON.parse(readFileSync(planPath, "utf8")));
-  const rep = plan.markup.report;
-  const problems = [];
-  if (!rep.findings) problems.push("markup.report.findings is missing (docs/RESTORATION-REPORT.md)");
-  if (!rep.claimRef) problems.push("markup.report.claimRef is missing (builder claim ref / PO)");
-  if (!(plan.markup.photoMarkups || []).length) problems.push("markup.photoMarkups is empty (the standard has three marked-up photos)");
+  const problems = planProblems(plan);
   if (problems.length) { console.error(JSON.stringify({ ok: false, problems }, null, 2)); process.exit(1); }
+  if (checkOnly) { console.log(JSON.stringify({ ok: true, problems: [] }, null, 2)); return; }
 
   const { chromium } = loadPlaywright();
   const browser = await chromium.launch({ executablePath: findChrome(chromeArg), args: ["--no-sandbox"] });
