@@ -269,6 +269,7 @@ async function main() {
     process.exit(2);
   }
   const plan = standardPlan(JSON.parse(readFileSync(planPath, "utf8")));
+  const rep = plan.markup.report;
   const problems = planProblems(plan);
   if (problems.length) { console.error(JSON.stringify({ ok: false, problems }, null, 2)); process.exit(1); }
   if (checkOnly) { console.log(JSON.stringify({ ok: true, problems: [] }, null, 2)); return; }
