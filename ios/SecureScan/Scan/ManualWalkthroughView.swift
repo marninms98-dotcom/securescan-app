@@ -1020,6 +1020,10 @@ struct PhotoTagSheet: View {
     let onSave: (WalkthroughPhotoTag, String, Double?, String, String) -> Void
     let onCancel: () -> Void
 
+    // The tag starts as the one picked last: a walk-through takes meter photos
+    // in a row, and on Butler (SWRESTO-261800) 16 meter photos were saved as
+    // "Overview" with no number because the sheet always reset to Overview.
+    @AppStorage("walkthrough.lastPhotoTag") private var lastTagRaw = WalkthroughPhotoTag.overview.rawValue
     @State private var tag: WalkthroughPhotoTag = .overview
     @State private var roomName = ""
     @State private var readingText = ""
@@ -1029,6 +1033,13 @@ struct PhotoTagSheet: View {
     @FocusState private var readingFocused: Bool
 
     private let materials = ["wall", "skirting", "floor", "ceiling", "cabinetry", "other"]
+
+    /// The typed meter reading, or nil when it is not a number.
+    private var readingValue: Double? {
+        let t = readingText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard let v = Double(t), v.isFinite, v >= 0, v <= 100 else { return nil }
+        return v
+    }
 
     var body: some View {
         NavigationStack {
@@ -1075,7 +1086,7 @@ struct PhotoTagSheet: View {
                     }
                 }
                 Section("Label / note") {
-                    TextField("e.g. Behind shower wall, 300 mm up", text: $note)
+                    TextField("Where: e.g. wall beside shower, 150 mm up", text: $note)
                 }
             }
             .navigationTitle("Tag photo")
@@ -1084,10 +1095,13 @@ struct PhotoTagSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let val = tag == .reading ? Double(readingText.replacingOccurrences(of: ",", with: ".")) : nil
-                        onSave(tag, roomName, val, material, note)
+                        lastTagRaw = tag.rawValue
+                        onSave(tag, roomName, readingValue, material, note)
                     }
                     .fontWeight(.semibold)
+                    // A meter reading needs its number: the report cannot use
+                    // one without it.
+                    .disabled(tag == .reading && readingValue == nil)
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -1095,6 +1109,8 @@ struct PhotoTagSheet: View {
                 }
             }
             .onAppear {
+                if let last = WalkthroughPhotoTag(rawValue: lastTagRaw) { tag = last }
+                if tag == .reading { readingFocused = true }
                 if roomName.isEmpty, let first = roomNames.first { roomName = first }
                 if previewImage == nil {
                     let data = imageData

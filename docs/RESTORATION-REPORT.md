@@ -22,14 +22,49 @@ site notes, method page, prices. The report names the quote; it never prices.
 
 ## How to build one
 
+Three commands, in a session with a shell (a Claude Code cloud session works):
+
 ```bash
 git clone https://github.com/marninms98-dotcom/securescan-app
-node securescan-app/tools/report/build-report.mjs plan.json "Restoration Report - SWRESTO-261800 - MLR-41649.pdf"
+# 1. Save the sw_get_scan_job answer (section "plan") as capture.json, then:
+node securescan-app/tools/report/fetch-capture.mjs capture.json work
+# 2. Fill in work/plan.json (below) until the check passes:
+node securescan-app/tools/report/build-report.mjs work/plan.json out.pdf --check
+# 3. Build it:
+node securescan-app/tools/report/build-report.mjs work/plan.json "Restoration Report - SWRESTO-261800 - MLR-41649.pdf"
 ```
+
+`fetch-capture.mjs` writes the plan exactly as the app saved it and downloads
+every photo it names (the signed links last two hours, so run it straight after
+the read). It prints `still_to_do`: the same list the check prints. A capture
+straight from the app always fails the check, on purpose: the findings, the
+three marked-up photos, the meter, the visit and the claim reference are yours
+to add, and every meter photo needs its number.
+
+### Meter photos saved without a number
+
+Until the app change of 5 Dec 2026 reached Jean's phone, a walk-through saved
+meter photos as `kind: "photo"`, `note: "Overview"`, no value, at a dummy
+position `[0.5, 0.5]` (Butler: 16 of 17). For each one, look at the photo:
+
+- It shows the meter display: make it a reading. `kind: "reading"`, `value` as
+  the display reads, `material`, `wallId` and `wallT` (where along the wall),
+  `height` in metres (about, unless a tape is in shot), and a `note` that says
+  it was read off the photo and where it was taken ("Wall beside the shower,
+  just above the skirting. Read off the meter photo."). A digit you cannot read
+  for sure: say so in the note, or leave the reading out.
+- It is a second shot of the same reading, or not a meter at all: delete it
+  from `readings` (use the good ones as marked-up photos if they show the
+  damage).
+
+Number the readings 1, 2, 3 in the order you want them in the table. Use the
+voice transcript (`sw_get_scan_job`, section `transcript`) for where each was
+taken. Keep the readings the app recorded with a value as they are.
 
 It needs Node 18+, Playwright (`npm i -g playwright` or a local install) and
 Chrome (`/usr/bin/google-chrome`, `CHROME_PATH`, or `--chrome <path>`). It prints
-`{ ok, pages, kinds, engine_errors }`. `ok: false` or any engine error means the
+`{ ok, pages, kinds, engine_errors }`, or `{ ok: false, problems }` when the
+plan is not ready (the same list `--check` gives). `ok: false` or any engine error means the
 report is not ready.
 
 The script fixes the page set, the wording rules and the print size. The plan
