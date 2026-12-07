@@ -344,4 +344,73 @@ final class MoistureModelTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(wetAtWet, MoistScale.wetLevel)
         XCTAssertLessThan(wetAtDry, MoistScale.dampLevel)
     }
+
+    // MARK: Readings near the source, readings correcting the floor, "measure here next" (web/moisture-engine.js has the same tests)
+
+    func testDryFloorReadingDriesTheFloorAroundIt() {
+        var input = MoistFixtures.oneRoom(.carpet)
+        input.sources = [MoistFixtures.floorSource(MoistVec(1.5, 2.0), intensity: 3)]
+        input.readings = [MoistFixtures.floorReading("m1", MoistVec(2.9, 2.0), 9)]
+        let on = MoistModel.run(input)
+        var offInput = input
+        offInput.options.residualLength = 0
+        let off = MoistModel.run(offInput)
+        let near = MoistVec(3.3, 2.0)
+        XCTAssertLessThan(on.wetness(floor: MoistVec(2.9, 2.0)) ?? 1, MoistScale.dampLevel)
+        XCTAssertLessThan((on.wetness(floor: near) ?? 1), (off.wetness(floor: near) ?? 0) - 0.3, "drier 0.4 m past the dry reading than with the dot-only pull")
+    }
+
+    func testNextReadingIsAGuessedSpotAwayFromReadingsAndMovesOn() {
+        var input = MoistFixtures.oneRoom(.carpet)
+        input.sources = [MoistFixtures.floorSource(MoistVec(1.5, 2.0))]
+        input.readings = [MoistFixtures.floorReading("m1", MoistVec(1.6, 2.0), 45)]
+        guard let nx = MoistModel.run(input).nextReading() else { return XCTFail("a suggestion") }
+        XCTAssertEqual(nx.surface, .floor)
+        XCTAssertGreaterThanOrEqual(simd_length(nx.pos - MoistVec(1.6, 2.0)), 0.8)
+        XCTAssertTrue(nx.pos.x >= 0.25 && nx.pos.x <= 5.75 && nx.pos.y >= 0.25 && nx.pos.y <= 3.75, "off the skirting")
+        XCTAssertTrue(nx.message.contains("guess"))
+        input.readings.append(MoistFixtures.floorReading("m2", nx.pos, 9))
+        if let nx2 = MoistModel.run(input).nextReading() {
+            XCTAssertGreaterThanOrEqual(simd_length(nx2.pos - nx.pos), 0.8, "moves on once measured")
+        }
+        var dry = MoistFixtures.oneRoom(.carpet)
+        dry.readings = [MoistFixtures.floorReading("m1", MoistVec(3, 2), 9)]
+        XCTAssertNil(MoistModel.run(dry).nextReading())
+    }
+
+    func testAWallLeakWetsBothSidesAndNextReadingAsksForTheUnmeasuredSide() {
+        var input = MoistFixtures.twoRooms(door: false)
+        // marked from room B (side b), as the app saves it: still a leak into the cavity
+        input.sources = [MoistSource(id: "s1", label: "Pipe", type: .pipe, pos: MoistVec(4, 1.5), wallId: "wS", height: 0.4, side: .b)]
+        input.readings = [0.9, 1.5, 2.1].enumerated().map { k, y in
+            var r = MoistReading(id: "m\(k)", pos: MoistVec(4, y))
+            r.value = 30; r.material = "wall"; r.wallId = "wS"; r.height = 0.1; r.side = .b
+            return r
+        }
+        let r = MoistModel.run(input)
+        XCTAssertEqual(r.sources[0].loc?.surface, .cavity)
+        let wi = r.input.walls.firstIndex { $0.id == "wS" }!
+        let ca = r.grid.wallCell(wall: wi, side: .a, along: 1.5, height: 0.1)!
+        XCTAssertGreaterThanOrEqual(r.wetness[ca], MoistScale.dampLevel, "room A side is wet too")
+        guard let nx = r.nextReading() else { return XCTFail("a suggestion") }
+        XCTAssertTrue(nx.otherSide)
+        XCTAssertEqual(nx.wallId, "wS")
+        XCTAssertEqual(nx.side, .a)
+        // the scoper says it only came out on side b: then it stays on that face
+        var fixed = input
+        fixed.sources[0].sideFixed = true
+        XCTAssertEqual(MoistModel.run(fixed).sources[0].loc?.surface, .face)
+    }
+
+    func testAWallLeakIsWettestBelowTheLeakAndFadesAlongThePlate() {
+        var input = MoistFixtures.twoRooms(door: false)
+        input.sources = [MoistSource(id: "s1", label: "Pipe", type: .pipe, pos: MoistVec(4, 1.5), wallId: "wS", height: 0.6)]
+        let r = MoistModel.run(input)
+        let wi = r.input.walls.firstIndex { $0.id == "wS" }!
+        func wet(_ side: MoistSide, _ a: Double, _ h: Double) -> Double { r.wetness[r.grid.wallCell(wall: wi, side: side, along: a, height: h)!] }
+        XCTAssertGreaterThan(wet(.a, 1.5, 0.05), wet(.a, 0.8, 0.05))
+        XCTAssertGreaterThan(wet(.a, 0.8, 0.05), wet(.a, 0.3, 0.05))
+        XCTAssertGreaterThan(wet(.cavity, 1.5, 0.3), wet(.cavity, 0.8, 0.3))
+        XCTAssertLessThan(wet(.a, 1.5, 0.9), MoistScale.dampLevel, "dry above the leak")
+    }
 }

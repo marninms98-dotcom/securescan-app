@@ -45,7 +45,13 @@ extension CaptureHUDModel {
 
     func apply(_ s: MoistureSolve) {
         model = s
-        modelMarks = MoistureMarks.marks(s.draw, world: engine.world)
+        // The spill plays out from the leak when the leak is new or has moved (not on every reading).
+        let leakKey = s.draw.leaks.map { "\($0.sourceId)@\(Int($0.pos.x * 20)),\(Int($0.pos.y * 20)),\(Int($0.height * 20)),\($0.faces.count)" }.joined(separator: "|")
+        if leakKey != spillLeakKey {
+            spillLeakKey = leakKey
+            spillStart = leakKey.isEmpty ? nil : Date().timeIntervalSinceReferenceDate
+        }
+        modelMarks = MoistureMarks.marks(s.draw, world: engine.world, spillStart: spillStart)
         offerModelSuggestion()
     }
 

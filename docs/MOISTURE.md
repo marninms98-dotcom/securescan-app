@@ -179,6 +179,10 @@ plan.
 | scoper tide line | ≥ 0.22 below the line, ≤ 0.18 above, sampled every 0.2 m (hard) |
 | scoper floor outline | ≥ 0.22 inside, ≤ 0.18 in a 0.4 m band outside (hard) |
 
+A wall reading taken higher than the wall band the model covers (above
+`maxWallHeight`, 1.2 m) is left out of the model and listed in `aboveBand`; it
+stays on the plan and in the readings table as measured.
+
 Readings are taken for one visit: `history[visit]` when the reading has history,
 else its top-level value if it belongs to that visit. With no visit given, the
 top-level (latest) values and, per wall, the latest visit's moisture-line marks.
@@ -214,13 +218,27 @@ above the strongest reading (or at it, on a floor) at 0.5 / 2 / 8 / 32 L and
 reports how much of the misfit it explains (`improvement`), with a message such
 as *"Reading 4 is wetter than the marked source can explain. A second source is
 likely in the Room B, inside wall e about 2.0 m along. Check plumbing, seals and
-anything above this spot."* With no source marked at all it says so. The final
+anything above this spot."* With no source marked at all it says so. A cluster
+within 1 m of a marked source (same wall, or the same floor spot) is not a
+second source: the hint carries `nearSource` and says the leak probably wet the
+lining directly or is bigger than usual. `secondSourceLikely` counts only the
+hints that are not near a source, and the AR "Look here" marks skip them. The final
 answer still honours the reading (see below), so the map shows the wet patch
 around it, marked measured.
 
 ## Final solve
 
 On the 0.10 m grid with the fitted parameters, starting from the coarse answer:
+
+**Readings correct their surroundings.** After the solve, each floor reading's
+residual is spread over the floor around it (Gaussian, `residualLength` 1.0 m,
+walked through the floor's own links so it never crosses a wall, cut at 2.5 m).
+A reading drier than the physics scales the physics down around it (so the
+floor beyond a dry reading dries too); a wetter one pulls towards its value.
+Each cell takes `a x readings + (1 - a) x physics`, with coverage
+`a = 1 - prod(1 - g_k)`. Wall faces keep their physics.
+
+Then
 reading cells are projected into their interval, scoper regions into theirs
 (scoper overrides readings, later tweaks override earlier ones). Then every cell
 within 0.4 m of a reading (0.2 m of a moisture-line mark), on the same surface,
@@ -356,3 +374,51 @@ estimate: it has not been timed in a release build on a phone.
 - Meter readings are comparative and material-dependent; the scale treats all
   materials alike, using the job's thresholds and reference readings.
 - "Second source likely" is a pointer for investigation, not a finding.
+- The spread from one source is roughly round. Without floor readings, the far
+  side of a room is the model's guess; the plan hatches it as estimated, and the
+  assessor fixes it with Map: wet / dry / stop in the editor's Area tool.
+
+## How the map is drawn
+
+The same rule in the plan editor (`web/editor.html`), the camera (`Core/Moisture/MoistureBlocks.swift`,
+drawn by `OverlayRenderer.modelBlocks`) and the AR walk-through simulation:
+
+- **Blocks, not a wash.** 3 cm blocks on the floor and on each wall face, in eight wetness steps
+  (0.07, 0.12, 0.18, 0.25, 0.33, 0.42, 0.53, 0.66), in blues: pale and faint at the edge, deep at the
+  leak. A surface that would hold more than 2,500 blocks (the camera) or 12,000 (the editor) gets
+  bigger blocks. No outline: the blocks fade out.
+- **Strongest at the leak, fading as the water travels.** `travelDistance()` is how far the water
+  went to reach each cell, along the model's own links (down inside the wall, out under the plate,
+  across the floor). What is drawn is the model's wetness (3 x 3 smoothed, sampled bilinearly) times
+  `0.3 + 0.7 * max(exp(-travel / 1.2 m), 0.6 * exp(-(d / 1.2 m)^2))`, where d is the distance to the
+  nearest reading, so every reading keeps its own spot. Without a source: the readings alone. The
+  scoper's own corrections are drawn as set.
+- **The spill.** In the camera, when the leak is marked or moved, the map plays out from it: a block
+  shows once the wet front (1.1 m/s) has reached it, and the blocks at the front are lit. A leak in a
+  wall shows water running down inside it on both faces (one face when the scoper set a side), with
+  ripples where it comes out at the floor.
+
+## "Measure here next"
+
+`MoistResult.nextReading()` (Swift, `MoistureNext.swift`) and `nextReading(res)` (JS)
+pick the one spot where a reading would teach the map the most: among the cells
+the map only estimates (no reading near, not set by the scoper) that it thinks are
+at least half-way to damp, the one furthest from any reading (capped at 3 m),
+favouring the damp edge, where a reading decides how far the water went. Floors at
+least 0.25 m off the skirting, and the bottom 0.6 m of wall faces. Nothing is
+suggested when every likely-wet area has a reading within 0.8 m. The camera shows
+it as a "Measure here next" mark in Moisture mode; the plan editor shows a dashed
+ring (editing only, never in a report). Take the reading and the map, and the
+suggestion, move on.
+
+## Web port (`web/moisture-engine.js`)
+
+The plan editor and the report run a JavaScript port of this engine (same
+constants, same fit, same report), inlined into `web/editor.html` and kept in
+step by `web/scripts/check-sync.mjs`. `web/test/moisture-engine.test.js` ports
+the Swift fixtures. The plan page draws the live answer: contour bands from the
+readings and source, hatching over every cell not within 0.4 m of a reading
+("Estimated, not metered"), a purple outline round the assessor's own marks, and
+every reading pin on top. Map fixes painted in the editor are saved as
+`markup.moistureModel.tweaks`, the same tweaks the phone reads, so the fix wins
+on both. A change to the physics goes in both engines.

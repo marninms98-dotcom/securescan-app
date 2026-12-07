@@ -278,7 +278,7 @@ enum OverlayLayout {
             case .readout:
                 // Beside the point, clear of the reticle ring, vertically centred on it.
                 if let p = m.points.first, let s = proj.project(p) { anchor = CGPoint(x: s.x + 26, y: s.y + 12); leading = true }
-            case .airflowCone, .modelArea, .modelEdge:
+            case .airflowCone, .modelArea, .modelEdge, .modelBlocks, .modelFlow:
                 continue
             case .modelHint:
                 if let g = plan.glyphs[m.id] { anchor = CGPoint(x: g.midX, y: g.minY - 3) }

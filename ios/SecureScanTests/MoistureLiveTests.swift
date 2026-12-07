@@ -85,12 +85,64 @@ final class MoistureLiveTests: XCTestCase {
         XCTAssertFalse(d.floors.isEmpty, "the wet floor is drawn")
         // As world marks: faces carry their wall and side, so the camera's side rules apply.
         let ms = MoistureMarks.marks(d, world: world)
-        XCTAssertTrue(ms.contains { if case .modelArea = $0.style { return $0.wallId == "w1" && $0.side == "a" } else { return false } })
-        XCTAssertTrue(ms.contains { if case .modelEdge = $0.style { return true } else { return false } })
+        XCTAssertTrue(ms.contains { if case .modelBlocks = $0.style { return $0.wallId == "w1" && $0.side == "a" } else { return false } })
+        XCTAssertFalse(ms.contains { if case .modelEdge = $0.style { return true } else { return false } }, "no outline around the blocks")
         // From the next room (behind w1) the face's wash is not drawn.
         let behind = WorldVec(1.5, 1.4, -2.0)
         let seen = ms.compactMap { Visibility.prepare($0, camera: behind, world: world) }
         XCTAssertFalse(seen.contains { $0.wallId == "w1" && $0.side == "a" })
+    }
+
+    func testBlocksFadeFromTheLeakAndTheWaterRunsDownBothFaces() {
+        let s = solve(marks)
+        let d = s.draw
+        XCTAssertFalse(d.blocks.isEmpty, "the map is drawn as blocks")
+        // Blocks are 3 cm (or bigger when a surface would hold too many), stay on their surface, and step 0...7.
+        for layer in d.blocks {
+            XCTAssertLessThanOrEqual(layer.blocks.count, MoistBlocks.maxBlocks + 1)
+            for b in layer.blocks {
+                XCTAssertGreaterThanOrEqual(b.size, MoistBlocks.tile - 1e-9)
+                XCTAssertTrue((0..<MoistBlocks.steps.count).contains(b.level))
+                if case .face(let wid, _) = layer.surface {
+                    XCTAssertLessThanOrEqual(b.origin.x + b.size / 2, world.wall(wid)!.length + 1e-6)
+                    XCTAssertGreaterThanOrEqual(b.origin.y, -1e-9)
+                }
+            }
+        }
+        // The leak is inside w1 ("Burst pipe"): the water runs down both faces.
+        XCTAssertEqual(d.leaks.count, 1)
+        XCTAssertEqual(d.leaks.first?.wallId, "w1")
+        XCTAssertEqual(Set(d.leaks.first?.faces ?? []), [.a, .b])
+        // Near the leak the blocks are wetter than far from it (on the leak's own face).
+        let face = d.blocks.first { $0.surface == .face(wallId: "w1", side: .a) }
+        XCTAssertNotNil(face)
+        if let f = face {
+            let near = f.blocks.filter { $0.travel < 0.5 }.map(\.level), far = f.blocks.filter { $0.travel > 1.5 && $0.travel.isFinite }.map(\.level)
+            if !near.isEmpty && !far.isEmpty {
+                XCTAssertGreaterThan(Double(near.reduce(0, +)) / Double(near.count), Double(far.reduce(0, +)) / Double(far.count))
+            }
+        }
+        // As marks: each block mark carries a travel per block, and the spill start it was given.
+        let ms = MoistureMarks.marks(d, world: world, spillStart: 100)
+        for m in ms { if case .modelBlocks = m.style {
+            XCTAssertEqual(m.points.count, 4 * (m.travel?.count ?? -1))
+            XCTAssertEqual(m.spillStart, 100)
+        } }
+        XCTAssertEqual(ms.filter { $0.style == .modelFlow }.count, 2, "one streak per face of the wall")
+    }
+
+    func testTravelDistanceGrowsAwayFromTheLeak() {
+        let r = solve(marks).result
+        let t = r.travelDistance()
+        XCTAssertEqual(t.count, r.grid.count)
+        XCTAssertEqual(t.min() ?? -1, 0, accuracy: 1e-9, "zero at the leak")
+        XCTAssertTrue(t.contains { $0.isFinite && $0 > 1 }, "the water travels across the room")
+        XCTAssertEqual(MoistureSpill.front(elapsed: -1), 0)
+        XCTAssertLessThan(MoistureSpill.front(elapsed: 1), MoistureSpill.front(elapsed: 2))
+        XCTAssertEqual(MoistureSpill.front(elapsed: MoistureSpill.seconds), .infinity)
+        let faint = MoistureSpill.rgba(0), deep = MoistureSpill.rgba(7)
+        XCTAssertLessThan(faint.3, deep.3, "the wettest step is the strongest")
+        XCTAssertGreaterThan(faint.2, deep.2, "and the deepest blue")
     }
 
     func testScoperCorrectionDrawnAsScoper() {

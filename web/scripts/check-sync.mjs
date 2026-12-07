@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* Verifies (or with --write, synchronises) the standalone web sources that are inlined into web/editor.html:
    - web/glb-import.js           <-> <script id="glb-import">
+   - web/moisture-engine.js      <-> <script id="moisture-engine">
    - web/sample-plan.json        <-> <script type="application/json" id="sample-plan">
    - web/sample-house-large.json <-> <script type="application/json" id="demo-large">
 */
@@ -15,6 +16,7 @@ const writeMode = process.argv.includes('--write');
 
 const pairs = [
   { id: 'glb-import', file: 'glb-import.js', kind: 'js' },
+  { id: 'moisture-engine', file: 'moisture-engine.js', kind: 'js' },
   { id: 'sample-plan', file: 'sample-plan.json', kind: 'json' },
   { id: 'demo-large', file: 'sample-house-large.json', kind: 'json' },
 ];

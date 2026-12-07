@@ -4,7 +4,8 @@
   "private": true,
   "description": "SecureScan floor-plan editor, report generator, and test suite",
   "scripts": {
-    "test": "npm run test:sync && npm run test:glb && npm run test:published && npm run test:editor",
+    "test": "npm run test:sync && npm run test:moisture && npm run test:glb && npm run test:published && npm run test:editor",
+    "test:moisture": "node test/moisture-engine.test.js",
     "test:sync": "node scripts/check-sync.mjs",
     "test:glb": "node test/glb-import.test.js",
     "test:published": "node test/published-page.test.js",
