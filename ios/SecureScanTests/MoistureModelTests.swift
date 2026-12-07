@@ -313,11 +313,17 @@ final class MoistureModelTests: XCTestCase {
         let g = MoistGrid(input: input, cellSize: 0.1)
         let start = g.floorCell(at: MoistVec(3, 2))!
         let cap = MoistMaterials.floor(.tile).capacity
-        let f = MoistSolver.flood(g, start: start, litres: cap * 0.5)          // 0.5 m² of tile
+        // Without the fade the water is all accounted for: 0.5 m² of tile.
+        let f = MoistSolver.flood(g, start: start, litres: cap * 0.5, fade: 0)
         XCTAssertGreaterThanOrEqual(f.count, 50)
         XCTAssertEqual(f.first?.cell, start)
         let used = f.reduce(0.0) { $0 + $1.wet / MoistMaterials.floor(.tile).wetLevel * g.cells[$1.cell].capacity }
         XCTAssertEqual(used, cap * 0.5, accuracy: 1e-6)
+        // With it (the default), the same cells, wettest where the water lands and less wet further out.
+        let faded = MoistSolver.flood(g, start: start, litres: cap * 0.5)
+        XCTAssertEqual(faded.map(\.cell), f.map(\.cell))
+        XCTAssertEqual(faded.first?.wet ?? 0, f.first?.wet ?? -1, accuracy: 1e-9)
+        XCTAssertLessThan(faded.last?.wet ?? 1, f.last?.wet ?? 0)
         XCTAssertTrue(f.allSatisfy { simd_length(g.cells[$0.cell].pos - MoistVec(3, 2)) < 0.6 })
         // Water inside a wall falls to the plate first.
         var w = MoistFixtures.twoRooms(door: false)
