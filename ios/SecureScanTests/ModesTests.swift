@@ -31,6 +31,10 @@ final class ModesTests: XCTestCase {
         XCTAssertEqual(DocumentKind.offered(visitCount: 1, lastVisitType: nil), [.initial, .quote])
         XCTAssertEqual(DocumentKind.offered(visitCount: 2, lastVisitType: "monitoring"), [.initial, .quote, .monitoring])
         XCTAssertEqual(DocumentKind.offered(visitCount: 3, lastVisitType: "final"), [.initial, .quote, .final])
+        XCTAssertEqual(DocumentKind.offered(visitCount: 2, lastVisitType: "setup"), [.initial, .quote, .setup])
+        XCTAssertEqual(DocumentKind.offered(visitCount: 2, lastVisitType: "setup", pricesVisible: false), [.initial, .scope, .setup])
+        XCTAssertEqual(DocumentKind.setup.fileName(address: "1 Demo St"), "1 Demo St-setup-report.pdf")
+        XCTAssertFalse(DocumentKind.available(.setup, editorKinds: ["initial", "monitoring"], editorHidesPrices: true, pricesVisible: true))
     }
 
     func testDocumentFileNames() {

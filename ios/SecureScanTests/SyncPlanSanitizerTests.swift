@@ -151,6 +151,43 @@ final class SyncPlanSanitizerTests: XCTestCase {
         XCTAssertTrue((rBrand?["logo"] as? String)?.hasPrefix("data:image/png;base64,") ?? false)
     }
 
+    func testSetupVisitPhotosStripAndRehydrate() {
+        let plan: [String: Any] = [
+            "markup": [
+                "equipment": [
+                    ["id": "e1", "status": "planned", "placed": "v2",
+                     "photos": [["visit": "v2", "photo": "data:image/jpeg;base64,DDDD"]]],
+                    ["id": "e2", "status": "not_needed"],
+                ],
+                "setup": [
+                    "visit": "v2",
+                    "arrival": [["id": "a1", "photo": "data:image/jpeg;base64,EEEE"]],
+                    "signoff": ["method": "signed", "name": "Demo Owner",
+                                "signature": ["photo": "data:image/png;base64,iVBORw0KGgo="]],
+                ],
+            ],
+        ]
+        let stripped = SyncPlanSanitizer.stripInlinePhotos(plan)
+        let markup = stripped["markup"] as? [String: Any]
+        let eq = markup?["equipment"] as? [[String: Any]]
+        XCTAssertEqual((eq?[0]["photos"] as? [[String: Any]])?[0]["photo"] as? String, "photos/equip-e1-1.jpg")
+        XCTAssertNil(eq?[1]["photos"])
+        let setup = markup?["setup"] as? [String: Any]
+        XCTAssertEqual((setup?["arrival"] as? [[String: Any]])?[0]["photo"] as? String, "photos/setup-a1.jpg")
+        let sig = (setup?["signoff"] as? [String: Any])?["signature"] as? [String: Any]
+        XCTAssertEqual(sig?["photo"] as? String, "photos/setup-signature.png")
+        XCTAssertEqual((setup?["signoff"] as? [String: Any])?["name"] as? String, "Demo Owner")
+
+        let rehydrated = SyncPlanSanitizer.rehydrateInlinePhotos(stripped) { rel in "data:image/jpeg;base64,H(\(rel))" }
+        let rm = rehydrated["markup"] as? [String: Any]
+        let rs = rm?["setup"] as? [String: Any]
+        XCTAssertEqual((rs?["arrival"] as? [[String: Any]])?[0]["photo"] as? String, "data:image/jpeg;base64,H(photos/setup-a1.jpg)")
+        XCTAssertEqual(((rs?["signoff"] as? [String: Any])?["signature"] as? [String: Any])?["photo"] as? String,
+                       "data:image/jpeg;base64,H(photos/setup-signature.png)")
+        XCTAssertEqual(((rm?["equipment"] as? [[String: Any]])?[0]["photos"] as? [[String: Any]])?[0]["photo"] as? String,
+                       "data:image/jpeg;base64,H(photos/equip-e1-1.jpg)")
+    }
+
     func testStripPricesHandlesCurrencyFormatsAndGst() {
         let s = SyncPlanSanitizer.stripPrices("Attend site. Budget A$1,450.00 or AUD 2.5k ($900 ex GST). Check bathroom.")
         XCTAssertFalse(s.contains("1,450"))

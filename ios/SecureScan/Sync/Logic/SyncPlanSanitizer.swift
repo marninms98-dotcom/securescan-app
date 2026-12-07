@@ -115,6 +115,37 @@ enum SyncPlanSanitizer {
         if let photoMarkups = markup["photoMarkups"] as? [[String: Any]] {
             markup["photoMarkups"] = photoMarkups.map { sanitizeItem($0, fallbackPrefix: "photos", fileExists: fileExists, writeFile: writeFile) }
         }
+        // Setup visit (editor v1.8): each unit's in-place photos, the arrival
+        // photos and the equipment sign-off's signature.
+        if let equipment = markup["equipment"] as? [[String: Any]] {
+            markup["equipment"] = equipment.map { eq -> [String: Any] in
+                var e = eq
+                if let photos = e["photos"] as? [[String: Any]] {
+                    let eqID = (e["id"] as? String) ?? ""
+                    e["photos"] = photos.enumerated().map { idx, entry in
+                        sanitizePhotoEntry(entry, defaultID: eqID.isEmpty ? nil : "equip-\(eqID)-\(idx + 1)",
+                                           fileExists: fileExists, writeFile: writeFile)
+                    }
+                }
+                return e
+            }
+        }
+        if var setup = markup["setup"] as? [String: Any] {
+            if let arrival = setup["arrival"] as? [[String: Any]] {
+                setup["arrival"] = arrival.enumerated().map { idx, entry in
+                    let aid = (entry["id"] as? String) ?? ""
+                    return sanitizePhotoEntry(entry, defaultID: aid.isEmpty ? "setup-arrival-\(idx + 1)" : "setup-\(aid)",
+                                              fileExists: fileExists, writeFile: writeFile)
+                }
+            }
+            if var signoff = setup["signoff"] as? [String: Any],
+               let sig = signoff["signature"] as? [String: Any] {
+                signoff["signature"] = sanitizePhotoEntry(sig, defaultID: "setup-signature",
+                                                          fileExists: fileExists, writeFile: writeFile)
+                setup["signoff"] = signoff
+            }
+            markup["setup"] = setup
+        }
         if var brand = markup["brand"] as? [String: Any],
            let logo = brand["logo"] as? String, isDataImageURL(logo) {
             if let rel = resolvePhotoPath(dataURL: logo, explicitFile: brand["logoFile"] as? String,
@@ -318,6 +349,30 @@ enum SyncPlanSanitizer {
                 if let h = hydratePhoto(d["photo"]) { d["photo"] = h }
                 return d
             }
+        }
+        func hydrateEntries(_ list: Any?) -> Any? {
+            guard let entries = list as? [[String: Any]] else { return list }
+            return entries.map { e -> [String: Any] in
+                var c = e
+                if let h = hydratePhoto(c["photo"]) { c["photo"] = h }
+                return c
+            }
+        }
+        if let equipment = markup["equipment"] as? [[String: Any]] {
+            markup["equipment"] = equipment.map { item -> [String: Any] in
+                var d = item
+                if d["photos"] != nil { d["photos"] = hydrateEntries(d["photos"]) }
+                return d
+            }
+        }
+        if var setup = markup["setup"] as? [String: Any] {
+            if setup["arrival"] != nil { setup["arrival"] = hydrateEntries(setup["arrival"]) }
+            if var signoff = setup["signoff"] as? [String: Any], var sig = signoff["signature"] as? [String: Any] {
+                if let h = hydratePhoto(sig["photo"]) { sig["photo"] = h }
+                signoff["signature"] = sig
+                setup["signoff"] = signoff
+            }
+            markup["setup"] = setup
         }
         if var brand = markup["brand"] as? [String: Any], let h = hydratePhoto(brand["logo"]) {
             brand["logo"] = h

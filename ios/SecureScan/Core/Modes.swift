@@ -127,7 +127,7 @@ enum WorkMode: String, CaseIterable, Identifiable {
 
 /// The documents the job screen makes directly.
 enum DocumentKind: String, CaseIterable, Identifiable {
-    case initial, quote, scope, monitoring, final
+    case initial, quote, scope, setup, monitoring, final
 
     var id: String { rawValue }
 
@@ -136,6 +136,7 @@ enum DocumentKind: String, CaseIterable, Identifiable {
         case .initial: return "Inspection report"
         case .quote: return "Quote"
         case .scope: return "Scope of works"
+        case .setup: return "Setup report"
         case .monitoring: return "Monitoring report"
         case .final: return "Final report"
         }
@@ -146,6 +147,7 @@ enum DocumentKind: String, CaseIterable, Identifiable {
         case .initial: return "doc.text.magnifyingglass"
         case .quote: return "dollarsign.square"
         case .scope: return "list.bullet.clipboard"
+        case .setup: return "wrench.and.screwdriver"
         case .monitoring: return "chart.line.downtrend.xyaxis"
         case .final: return "checkmark.seal"
         }
@@ -153,11 +155,16 @@ enum DocumentKind: String, CaseIterable, Identifiable {
 
     /// Inspection report and Quote (Scope of works when prices are hidden)
     /// always; with more than one visit, the Final report once the last
-    /// visit is a final one, else Monitoring.
+    /// visit is a final one, the Setup report (with its progress claim) when
+    /// it is the setup visit (editor v1.8), else Monitoring.
     static func offered(visitCount: Int, lastVisitType: String?, pricesVisible: Bool = true) -> [DocumentKind] {
         let first: [DocumentKind] = [.initial, pricesVisible ? .quote : .scope]
         guard visitCount > 1 else { return first }
-        return first + [lastVisitType == "final" ? .final : .monitoring]
+        switch lastVisitType {
+        case "final": return first + [.final]
+        case "setup": return first + [.setup]
+        default: return first + [.monitoring]
+        }
     }
 
     /// Whether this phone may make `k` now.
@@ -180,6 +187,7 @@ enum DocumentKind: String, CaseIterable, Identifiable {
         case .initial: suffix = "inspection-report"
         case .quote: suffix = "quote"
         case .scope: suffix = "scope-of-works"
+        case .setup: suffix = "setup-report"
         case .monitoring: suffix = "monitoring-report"
         case .final: suffix = "final-report"
         }
@@ -210,6 +218,7 @@ struct QuoteTally: Equatable {
         let markup = plan["markup"] as? [String: Any] ?? [:]
         for e in markup["equipment"] as? [[String: Any]] ?? [] {
             if let r = e["removed"], !(r is NSNull) { continue }
+            if ScopeList.isNotNeeded(e) { continue }
             t.equipment[(e["type"] as? String) ?? "other", default: 0] += 1
         }
         let walls = Dictionary(Revisit.walls(plan).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

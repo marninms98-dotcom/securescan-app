@@ -217,7 +217,7 @@ enum PlanDocument {
     struct VisitInfo: Equatable {
         var id: String
         var n: Int
-        var type: String           // initial | monitoring | final
+        var type: String           // initial | setup | monitoring | final
         var label: String
         /// Not the first visit: the plan exists, points are re-measured in the editor.
         var isReturn: Bool
