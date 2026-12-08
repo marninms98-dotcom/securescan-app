@@ -1640,7 +1640,7 @@ async function checkRendering(page, doc, name) {
   });
   await test('scope of works: its own kind, never priced; reportKinds lists the documents', async () => {
     await load(page, SMALL);
-    assert.deepStrictEqual(await page.evaluate(() => SecureScan.reportKinds), ['initial', 'monitoring', 'final', 'quote', 'scope']);
+    assert.deepStrictEqual(await page.evaluate(() => SecureScan.reportKinds), ['initial', 'setup', 'monitoring', 'final', 'quote', 'scope']);
     const [html, links] = await page.evaluate(() => [SecureScan.reportHTML('scope'), SecureScan.reportLinks('scope')]);
     const r = await checkReport(html, links, 'scope-small');
     const text = await r.q.$eval('body', e => e.innerText);
@@ -1724,7 +1724,7 @@ async function checkRendering(page, doc, name) {
     assert.deepStrictEqual(await page.evaluate(() => SecureScan.removalRefs()), [{ id: 'x1', tag: 'X1' }, { id: 'x2', tag: 'X2' }, { id: 'x3', tag: 'F1' }]);
     const names = await page.evaluate(() => SecureScan.wallNames());
     assert.ok(Object.keys(names).length >= 3 && Object.values(names).every(v => /^Wall [A-Z]$/.test(v)) && names.w7, JSON.stringify(names));
-    assert.deepStrictEqual(await page.evaluate(() => SecureScan.reportKinds), ['initial', 'monitoring', 'final', 'quote', 'scope']);
+    assert.deepStrictEqual(await page.evaluate(() => SecureScan.reportKinds), ['initial', 'setup', 'monitoring', 'final', 'quote', 'scope']);
   });
   await test('affected areas keep fields the app writes (visit, takenAt, source) and unknown keys, through load, edits and save', async () => {
     const d = clone(SMALL);
@@ -2383,6 +2383,110 @@ async function checkRendering(page, doc, name) {
     assert.deepStrictEqual(v2.errors, []);
   });
 
+
+  /* ---------- v1.8: the setup visit and the progress claim ---------- */
+  const BUTLER_QUOTE = { number: 'SWRESTO-261800-Q1', status: 'approved', approvedBy: 'Amber Rollo (ML Builders)', approvedAt: '2026-12-07', lines: [
+    { line_id: 'l1', kind: 'other', description: 'Initial site set-up and moisture mapping', quantity: 1, unit: 'item', unit_price_ex_gst: 180, line_total_ex_gst: 180 },
+    { line_id: 'l2', kind: 'other', description: 'Strip-out works, main bathroom and robe\n- Install and position drying equipment', quantity: 1, unit: 'item', unit_price_ex_gst: 550, line_total_ex_gst: 550 },
+    { line_id: 'l3', kind: 'disposal', description: 'Removal and disposal: skirting, wall scrapings, debris, tip fees', quantity: 1, unit: 'item', unit_price_ex_gst: 180, line_total_ex_gst: 180 },
+    { line_id: 'l4', kind: 'equipment', description: 'Dehumidifier hire: 1 unit x 5 days', quantity: 5, unit: 'day', unit_price_ex_gst: 80, line_total_ex_gst: 400 },
+    { line_id: 'l5', kind: 'equipment', description: 'Air mover hire: 4 units (2 main bathroom, 2 robe) x 5 days', quantity: 20, unit: 'unit-day', unit_price_ex_gst: 27, line_total_ex_gst: 540 },
+    { line_id: 'l6', kind: 'equipment', description: 'RCD safety box hire: 2 units x 5 days', quantity: 10, unit: 'unit-day', unit_price_ex_gst: 3.5, line_total_ex_gst: 35 },
+    { line_id: 'l7', kind: 'other', description: 'Moisture check-up visit during the hire: readings and equipment check', quantity: 1, unit: 'item', unit_price_ex_gst: 180, line_total_ex_gst: 180 },
+    { line_id: 'l8', kind: 'other', description: 'Equipment removal: final moisture readings, collect equipment from site', quantity: 1, unit: 'item', unit_price_ex_gst: 180, line_total_ex_gst: 180 }] };
+  const setupDoc = () => {
+    const d = clone(SINGLE), at = d.markup.readings.find(r => isFinite((r.pos || [])[0])).pos;
+    d.markup.equipment = [
+      { id: 'u1', type: 'dehumidifier', label: 'DH-1', pos: [at[0], at[1]], placed: 'v1', status: 'planned' },
+      { id: 'u2', type: 'airMover', label: 'AM-1', pos: [at[0] + 0.2, at[1]], placed: 'v1', status: 'planned' },
+      { id: 'u3', type: 'airMover', label: 'AM-2', pos: [at[0], at[1] + 0.2], placed: 'v1', status: 'planned' }];
+    d.markup.removals = [];
+    d.markup.quote = BUTLER_QUOTE;
+    return d;
+  };
+  const setupPhoto = path.join(OUT, 'setup-photo.jpg');
+  await sharp({ create: { width: 640, height: 480, channels: 3, background: { r: 120, g: 140, b: 160 } } }).jpeg().toFile(setupPhoto);
+  const choose = async (page, selector) => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click(selector)]); await fc.setFiles(setupPhoto); await page.waitForTimeout(250); };
+
+  await test('v1.8: setup visit end to end: arrival photo, sign-off, units in place or not needed, strip-out, complete, report', async () => {
+    const pg = await openPage(browser, PHONE);
+    await load(pg, setupDoc());
+    assert.strictEqual(await pg.evaluate(() => SecureScan.setupStatus()), null, 'no setup visit yet');
+    assert.ok(await pg.isVisible('#setup-cta'), 'a job with planned equipment offers the setup visit');
+    await pg.click('#setup-cta'); await pg.waitForTimeout(150);
+    await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
+    let S = await pg.evaluate(() => SecureScan.setupStatus());
+    assert.strictEqual(S.ready, false); assert.deepStrictEqual(S.waiting, ['u1', 'u2', 'u3']);
+    // Setup complete refuses until every step is done
+    await pg.click('[data-act=complete]'); await pg.waitForTimeout(150);
+    assert.strictEqual((await pg.evaluate(() => SecureScan.setupStatus())).complete, false);
+    await choose(pg, '[data-act=arrival-photo]');
+    await pg.click('[data-act=signoff]'); await pg.waitForTimeout(150);
+    await pg.click('#sheet .chip:has-text("Agreed by phone")');
+    await pg.click('#sheet .chip:has-text("Tenant")');
+    await pg.fill('#sheet input[placeholder="Full name"]', 'Pat Tenant');
+    await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
+    await choose(pg, '[data-act=place][data-id=u1]');
+    await choose(pg, '[data-act=place][data-id=u2]');
+    await pg.click('[data-act=skip][data-id=u3]'); await pg.waitForTimeout(150);
+    await pg.click('#sheet .chip:has-text("Area already dry")');
+    await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
+    await pg.click('#sheet .chip:has-text("Strip-out done")'); await pg.waitForTimeout(200);
+    S = await pg.evaluate(() => SecureScan.setupStatus());
+    assert.strictEqual(S.ready, true, JSON.stringify(S.steps));
+    assert.deepStrictEqual(S.installed, ['u1', 'u2']); assert.deepStrictEqual(S.notNeeded, [{ id: 'u3', reason: 'Area already dry' }]);
+    assert.deepStrictEqual(S.signoff, { method: 'phone', name: 'Pat Tenant', role: 'tenant', at: S.signoff.at, signed: false });
+    await pg.click('[data-act=complete]'); await pg.waitForTimeout(250);
+    S = await pg.evaluate(() => SecureScan.setupStatus());
+    assert.ok(S.complete && S.completedAt);
+    const p = await plan(pg), v = p.markup.visits;
+    assert.deepStrictEqual(v.map(x => x.type), ['initial', 'setup']);
+    const u1 = p.markup.equipment.find(x => x.id === 'u1'), u3 = p.markup.equipment.find(x => x.id === 'u3');
+    assert.strictEqual(u1.status, undefined); assert.strictEqual(u1.placed, v[1].id); assert.strictEqual(u1.wasPlanned, true); assert.strictEqual(u1.photos.length, 1);
+    assert.strictEqual(u3.status, 'not_needed');
+    // a unit not needed is not equipment on site: the quote's auto lines count two units, not three
+    const exp = await pg.evaluate(() => SecureScan.mcpExport());
+    const am = exp.commercial.lines.find(l => l.autoKey === 'equipment:airMover');
+    assert.strictEqual(am.qty, 1, 'one air mover on site');
+    // the claim: Butler's quote with the strip-out done bills set-up, strip-out and disposal now
+    const c = await pg.evaluate(() => SecureScan.setupClaim());
+    assert.strictEqual(c.now, 910); assert.strictEqual(c.gst, 91); assert.strictEqual(c.hire, 975); assert.strictEqual(c.later, 360);
+    assert.deepStrictEqual(c.lines.filter(l => l.group === 'later').map(l => l.line_id), ['l7', 'l8']);
+    const html = await pg.evaluate(() => SecureScan.reportHTML('setup'));
+    for (const want of ['Setup Report and Progress Claim', 'Progress claim 1', '$910.00', '$1,001.00', 'Equipment on hire, not yet claimed', 'Agreed by phone', 'Not needed: Area already dry'])
+      assert.ok(html.includes(want), 'report has ' + want);
+    assert.ok(!/\sstyle="/.test(html), 'no inline styles');
+    // a crew phone: no prices anywhere in the setup report
+    await pg.evaluate(() => SecureScan.setPricesVisible(false));
+    const crew = await pg.evaluate(() => SecureScan.reportHTML('setup'));
+    assert.ok(!crew.includes('$') && crew.includes('Works done at this visit') && crew.includes('Setup Report'), 'crew report has no money');
+    assert.strictEqual(await pg.evaluate(() => SecureScan.setupClaim()), null);
+    assert.deepStrictEqual(pg.errors, []);
+    await pg.context().close();
+  });
+
+  await test('v1.8: progress claim groups: strip-out not done waits for the final claim; undo puts a unit back where the quote had it', async () => {
+    const pg = await openPage(browser, PHONE);
+    const d = setupDoc();
+    d.markup.visits = [{ id: 'v1', n: 1, type: 'initial', label: 'Initial assessment', date: '2026-12-04', by: '' }, { id: 'v2', n: 2, type: 'setup', label: 'Setup visit', date: '2026-12-08', by: 'Jean' }];
+    d.markup.currentVisit = 'v2';
+    d.markup.setup = { visit: 'v2', startedAt: '2026-12-08T01:00:00Z', arrival: [], stripOut: 'later' };
+    await load(pg, d);
+    let c = await pg.evaluate(() => SecureScan.setupClaim());
+    assert.strictEqual(c.now, 180, 'only the set-up line'); assert.strictEqual(c.later, 1090);
+    await pg.evaluate(() => SecureScan.openSetup());
+    await choose(pg, '[data-act=place][data-id=u2]');
+    let p = await plan(pg);
+    const moved = JSON.parse(JSON.stringify(p)); moved.markup.equipment.find(x => x.id === 'u2').pos = [9, 9];
+    await load(pg, moved);
+    await pg.evaluate(() => SecureScan.openSetup());
+    await pg.click('[data-act=undo-unit][data-id=u2]'); await pg.waitForTimeout(200);
+    p = await plan(pg);
+    const u2 = p.markup.equipment.find(x => x.id === 'u2');
+    assert.strictEqual(u2.status, 'planned'); assert.deepStrictEqual(u2.pos, d.markup.equipment[1].pos); assert.strictEqual(u2.photos, undefined);
+    assert.deepStrictEqual(pg.errors, []);
+    await pg.context().close();
+  });
   await browser.close();
   const failed = results.filter(r => !r[0]);
   console.log(`\n${results.length - failed.length}/${results.length} passed` + (failed.length ? `; FAILED: ${failed.map(f => f[1]).join(' | ')}` : ''));

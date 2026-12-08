@@ -40,7 +40,11 @@ enum Revisit {
             var id = "v\(n)"
             var k = n
             while visits.contains(where: { ($0["id"] as? String) == id }) { k += 1; id = "v\(k)" }
-            visits.append(["id": id, "n": n, "type": "monitoring", "label": "Monitoring visit", "date": today, "by": ""])
+            // v1.8: the first return visit on a job whose quoted equipment is
+            // still only planned is the setup visit (same rule as the editor).
+            let setup = setupVisitDue(markup: markup, visits: visits)
+            visits.append(["id": id, "n": n, "type": setup ? "setup" : "monitoring",
+                           "label": setup ? "Setup visit" : "Monitoring visit", "date": today, "by": ""])
             return id
         }
         if visits.isEmpty {
@@ -63,6 +67,14 @@ enum Revisit {
         markup["currentVisit"] = id
         doc["markup"] = markup
         return (doc, id, true)
+    }
+
+    /// True when some equipment is still `planned` (drawn at quoting) and no
+    /// visit is a setup visit yet: the next visit installs the drying gear.
+    static func setupVisitDue(markup: [String: Any], visits: [[String: Any]]) -> Bool {
+        if visits.contains(where: { ($0["type"] as? String) == "setup" }) { return false }
+        let equipment = markup["equipment"] as? [[String: Any]] ?? []
+        return equipment.contains { ($0["status"] as? String) == "planned" }
     }
 
     // MARK: History (v1.6: `history` is authoritative; top level mirrors the latest)
@@ -350,6 +362,7 @@ enum Revisit {
         for e in markup["equipment"] as? [[String: Any]] ?? [] {
             guard let id = e["id"] as? String, let pos = point(e["pos"]) else { continue }
             if let removed = e["removed"], !(removed is NSNull) { continue }
+            if ScopeList.isNotNeeded(e) { continue }
             let name = PlanDocument.equipmentName((e["type"] as? String) ?? "other")
             let label = (e["label"] as? String) ?? ""
             var mk = Marker(id: id, kind: "equipment", label: label.isEmpty ? name : "\(name) · \(label)", pos: pos, height: 0.15)

@@ -887,3 +887,35 @@ treatments (whole floor / affected rooms only), as PNG pages and one PDF
 one-line description, so he can pick. Wire the chosen defaults into the report
 behind `report.include` toggles (unfolded rooms on by default, isometric cover
 on by default); elevations and plan stay.
+
+## v1.8 addendum: the setup visit (owner, 7 Dec 2026)
+
+After the builder approves the quote, the trade goes back to the same job and
+records a **setup visit** (visit type `setup`). The visit sheet offers it first
+while quoted equipment is still `status: 'planned'`, and the phone's return
+visit starts one on the same rule (`Revisit.setupVisitDue`). The **Start setup
+visit** button and the visit chip open the setup checklist:
+
+1. Arrival photos: `markup.setup.arrival[{id, photo, takenAt, caption}]`.
+2. Site sign-off: `markup.setup.signoff {method: signed|phone|none, name, role,
+   at, wording, note, signature: {photo, takenAt}}`. The wording is
+   `SETUP_WORDING`; a signed sign-off needs the name and the signature.
+3. Equipment in place: each planned unit is drawn faint where the quote put
+   it. Tapping it puts it in with a photo (`placed`, `placedAt`,
+   `photos[{visit, photo, takenAt}]`, keeping `wasPlanned`, `plannedPos`,
+   `plannedVisit` so Undo restores the plan), or marks it not needed with a
+   reason (`status: 'not_needed'`, `notNeededReason`).
+4. Strip-out: the floor and wall removals marked done, or
+   `markup.setup.stripOut` `later` / `none`.
+
+**Finish setup visit** stamps `markup.setup.completedAt`. The report kind
+`setup` (`SecureScan.reportHTML('setup')`, Export > Setup report) makes the
+Setup Report and Progress Claim. When `markup.quote` (the approved quote's
+lines, filled from SecureSuite) is present and prices are shown, the last
+page is the claim: set-up and done strip-out claimed now, equipment hire
+running but not claimed, check-ups and retrieval still to come
+(`setupClaimGroup`, mirrored in secureworks-backend
+`restoration_setup_visit.ts`). On a crew phone there is no money.
+
+Sync: `SyncPlanSanitizer` writes equipment `photos[]`, the arrival photos and
+the signature to `photos/` files and back, like removal photos.
