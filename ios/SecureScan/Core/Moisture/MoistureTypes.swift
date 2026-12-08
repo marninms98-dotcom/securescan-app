@@ -178,6 +178,9 @@ struct MoistSource: Equatable {
     var side: MoistSide?
     /// "floor" forces a floor source even when it sits on a wall line.
     var onFloor: Bool = false
+    /// True when the scoper chose the side in the source sheet. Otherwise a side saved with the mark only says
+    /// where it was seen from, and a leak in a wall goes into the cavity (both sides).
+    var sideFixed: Bool = false
     /// Multiplier on the type's default volume (1 = moderate).
     var intensity: Double = 1
     /// True when the scoper set the intensity: the fit leaves it alone.
@@ -259,6 +262,8 @@ struct MoistOptions: Equatable {
     var reach: Double = 4.5
     /// Readings pull cells within this radius (same surface).
     var readingRadius: Double = 0.4
+    /// Floor readings take over the floor around them with Gaussian weights of this length (m); 0 = off.
+    var residualLength: Double = 1.0
     var maxIterations: Int = 220
     var fitIterations: Int = 60
 }

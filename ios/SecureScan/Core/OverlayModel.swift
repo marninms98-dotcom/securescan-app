@@ -56,6 +56,12 @@ struct OverlayMark: Identifiable, Equatable {
         case modelEdge(String)
         /// The model's second-source hint: "look here" (points = [the spot]).
         case modelHint
+        /// The moisture map's blocks of one wetness step (0 = faintest; points = 4 corners per block,
+        /// `travel` = metres the water travelled to each block, for playing the spill from the leak).
+        case modelBlocks(Int)
+        /// Water running inside the wall from the leak down to the floor (points = [at the leak, at the
+        /// floor] on one face), with ripples where it comes out; one point = a leak on the floor.
+        case modelFlow
     }
 
     enum HoverKind: Equatable {
@@ -106,6 +112,10 @@ struct OverlayMark: Identifiable, Equatable {
     var side: String? = nil
     /// A moisture wash drawn as its tide line only (the model's fill shows the area).
     var lineOnly = false
+    /// Model blocks: metres the water travelled to each block (one per 4 points).
+    var travel: [Double]? = nil
+    /// Model blocks: when the spill started playing out from the leak (reference-date seconds).
+    var spillStart: Double? = nil
 }
 
 enum OverlayBuild {

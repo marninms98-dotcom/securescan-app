@@ -74,7 +74,11 @@ enum MoistSolver {
     // MARK: Free water
 
     /// Floods from `start` until `litres` are soaked up. Returns (cell, wetness) in the order reached.
-    static func flood(_ g: MoistGrid, start: Int, litres: Double) -> [(cell: Int, wet: Double)] {
+    /// A leak in a wall fades along its run; water spilled on a floor pools more evenly before it fades.
+    static let floodFade = 0.65, floorFloodFade = 0.3
+
+    static func flood(_ g: MoistGrid, start: Int, litres: Double, fade: Double? = nil) -> [(cell: Int, wet: Double)] {
+        let fade = fade ?? (start >= 0 && start < g.count && g.cells[start].surface == .floor ? floorFloodFade : floodFade)
         guard start >= 0, start < g.count, litres > 0 else { return [] }
         var dist = Array(repeating: Double.infinity, count: g.count)
         var done = Array(repeating: false, count: g.count)
@@ -82,7 +86,7 @@ enum MoistSolver {
         dist[start] = 0
         heap.push(0, start)
         var left = litres
-        var out: [(cell: Int, wet: Double)] = []
+        var out: [(cell: Int, wet: Double, d: Double)] = []
         while left > 1e-9, let top = heap.pop() {
             let d = top.0
             if done[top.1] || d > dist[top.1] { continue }
@@ -97,7 +101,7 @@ enum MoistSolver {
             for c in group { need += max(g.cells[c].capacity, 1e-6) }
             let frac = min(1, left / need)
             left -= need * frac
-            for c in group { out.append((c, g.cells[c].wetLevel * frac)) }
+            for c in group { out.append((c, g.cells[c].wetLevel * frac, d)) }
             for c in group {
                 for e in g.flowStart[c]..<g.flowStart[c + 1] {
                     let to = g.flowTo[e]
@@ -106,7 +110,11 @@ enum MoistSolver {
                 }
             }
         }
-        return out
+        // Wettest where the water lands and less wet the further it had to run (along the bottom plate, out
+        // across the floor): the falling column below a leak costs nothing, so it stays at full strength, and the
+        // far end of the run keeps about a third. Same as web/moisture-engine.js flood.
+        let dmax = out.reduce(0) { max($0, $1.d) }
+        return out.map { e in (e.cell, dmax > 1e-9 ? e.wet * (1 - fade * pow(e.d / dmax, 0.8)) : e.wet) }
     }
 
     // MARK: Active cells

@@ -56,6 +56,15 @@ struct ARCameraProjector: Projector {
     }
 }
 
+extension MoistureSpill {
+    static func colour(_ level: Int) -> Color {
+        let (r, g, b, a) = rgba(level)
+        return Color(.sRGB, red: r, green: g, blue: b, opacity: a)
+    }
+    /// The blocks the wet front is reaching right now.
+    static let frontColour = Color(.sRGB, red: 0.55, green: 0.85, blue: 1.0, opacity: 0.9)
+}
+
 /// The overlay: marks from the HUD model, projected with the engine's camera.
 /// The overlay is drawn in two passes around the 3D equipment layer: lines and areas under
 /// the models (they lie on the floor and walls), pins, glyphs and every label over them.
@@ -121,7 +130,7 @@ struct OverlayPainter {
     static func isUnder(_ m: OverlayMark) -> Bool {
         switch m.style {
         case .wetFloor, .liftFlooring, .areaDraft, .lining, .skirting, .moisture, .lineDraft,
-             .cabinet, .moistureWash, .airflowCone, .modelArea, .modelEdge: return true
+             .cabinet, .moistureWash, .airflowCone, .modelArea, .modelEdge, .modelBlocks, .modelFlow: return true
         case .hover(let k): return k != .ring
         default: return false
         }
@@ -133,7 +142,8 @@ struct OverlayPainter {
             switch m.style {
             case .airflowCone: return -1
             case .modelArea: return -1
-            case .modelEdge: return 0
+            case .modelBlocks: return -1
+            case .modelEdge, .modelFlow: return 0
             case .wetFloor, .liftFlooring, .areaDraft, .hover(.floor): return 0
             case .moistureWash, .hover(.face), .hover(.faceBlue): return 1
             case .lining: return 1
@@ -332,6 +342,10 @@ struct OverlayPainter {
             break
         case .modelArea(let prov):
             modelArea(m, provenance: prov, in: &c)
+        case .modelBlocks(let level):
+            modelBlocks(m, level: level, in: &c)
+        case .modelFlow:
+            modelFlow(m, in: &c)
         case .modelEdge(let prov):
             for run in proj.projectPolyline(m.points) {
                 let p = path(run, closed: false)
@@ -552,6 +566,52 @@ struct OverlayPainter {
         let r = CGRect(x: ctr.x - 11, y: ctr.y - 11, width: 22, height: 22)
         c.fill(Circle().path(in: r), with: .color(Self.glass))
         symbol("pencil", in: r.insetBy(dx: 5, dy: 5), c: &c)
+    }
+
+    /// The moisture map's blocks of one wetness step, in the map's blues (docs/MOISTURE.md "How the map
+    /// is drawn"). While the spill plays, a block shows once the wet front from the leak has reached it,
+    /// and the blocks at the front are lit.
+    func modelBlocks(_ m: OverlayMark, level: Int, in c: inout GraphicsContext) {
+        let n = m.points.count / 4
+        guard n > 0 else { return }
+        let front: Double? = m.spillStart.map { MoistureSpill.front(elapsed: time - $0) }
+        var fill = Path(), lit = Path()
+        for q in 0..<n {
+            let d = m.travel.flatMap { q < $0.count ? $0[q] : nil } ?? .infinity
+            if let f = front, !(d <= f) { continue }
+            var pts: [CGPoint] = []
+            pts.reserveCapacity(4)
+            for k in 0..<4 { guard let s = proj.project(m.points[q * 4 + k]) else { break }; pts.append(cg(s)) }
+            guard pts.count == 4 else { continue }
+            let atFront = front.map { d > $0 - MoistureSpill.frontWidth } ?? false
+            if atFront { lit.addLines(pts); lit.closeSubpath() } else { fill.addLines(pts); fill.closeSubpath() }
+        }
+        c.fill(fill, with: .color(MoistureSpill.colour(level)))
+        if !lit.isEmpty { c.fill(lit, with: .color(MoistureSpill.frontColour)) }
+    }
+
+    /// Water running down inside the wall from the leak: a moving streak on the face, and ripples
+    /// spreading where it comes out at the floor.
+    func modelFlow(_ m: OverlayMark, in c: inout GraphicsContext) {
+        guard let bottom = m.points.last else { return }
+        if m.points.count >= 2, let a = proj.project(m.points[0]), let b = proj.project(bottom) {
+            var p = Path(); p.move(to: cg(a)); p.addLine(to: cg(b))
+            c.stroke(p, with: .color(.white.opacity(0.55)), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+            c.stroke(p, with: .color(DS.Color.source), style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [9, 7],
+                                                                          dashPhase: -CGFloat((time * 40).truncatingRemainder(dividingBy: 16))))
+        }
+        // Ripples on the floor, out from where the water comes out (world circles, so they lie flat).
+        for k in 0..<3 {
+            let ph = (time / 1.8 + Double(k) / 3).truncatingRemainder(dividingBy: 1)
+            let r = 0.03 + 0.32 * ph
+            let ring = (0...20).map { i -> WorldVec in
+                let a = Double(i) / 20 * 2 * .pi
+                return WorldVec(bottom.x + r * cos(a), bottom.y + 0.004, bottom.z + r * sin(a))
+            }
+            for run in proj.projectPolyline(ring) {
+                c.stroke(path(run, closed: false), with: .color(.white.opacity(0.85 * (1 - ph))), lineWidth: 2)
+            }
+        }
     }
 
     /// Moisture extent on a wall: a blue wash from the floor up to a soft wavy tide line.

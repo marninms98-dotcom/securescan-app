@@ -192,6 +192,7 @@ struct CaptureHUD: View {
                 VStack(spacing: 8) {
                     Spacer(minLength: 0)
                     photoCardRow
+                    if hud.showStory, hud.suggestion == nil, let m = hud.model, !m.story.isEmpty { storyCard(m.story) }
                     if let sg = hud.suggestion { suggestionChip(sg) }
                     else if optionChips.isEmpty, let mc = hud.modelChip { modelChip(mc, size: size) }
                     else { chipsRow }
@@ -441,7 +442,21 @@ struct CaptureHUD: View {
             Image(systemName: m.secondSource ? "exclamationmark.circle.fill" : "drop.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(m.secondSource ? DS.Color.damp : DS.Color.tide)
-            Text(m.text).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.85)
+            Button { withAnimation(.easeOut(duration: 0.2)) { hud.showStory.toggle() } } label: {
+                Text(m.text).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.85)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(hud.showStory ? "Hides where the water went" : "Shows where the water went")
+            if m.secondSource {
+                Button { hud.useFoundSource() } label: {
+                    Text("Use this").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 11).frame(height: 26).background(Capsule().fill(DS.Color.accent))
+                        .frame(minHeight: 44).contentShape(Capsule())
+                }
+                .buttonStyle(DSPressStyle())
+                .accessibilityLabel("Mark the leak where the readings point")
+            }
             if let a = angle {
                 Image(systemName: "arrow.right")
                     .font(.system(size: 13, weight: .bold))
@@ -455,6 +470,24 @@ struct CaptureHUD: View {
         .padding(.leading, 13).padding(.trailing, angle == nil ? 13 : 5)
         .frame(height: 34)
         .dsCapsule()
+        .transition(.opacity)
+        .accessibilityElement(children: .contain)
+    }
+
+    /// "Where the water went": the model's story, rebuilt with every reading (tap the model chip).
+    private func storyCard(_ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Where the water went").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.72))
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line).font(.system(size: 14, weight: line.hasPrefix("Next:") ? .semibold : .regular))
+                    .foregroundStyle(line.hasPrefix("Next:") ? DS.Color.tide : .white)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0x1C1C1E, opacity: 0.82)))
+        .padding(.horizontal, DS.Space.margin)
         .transition(.opacity)
         .accessibilityElement(children: .combine)
     }

@@ -1266,6 +1266,1902 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));
 </script>
+<script id="moisture-engine">
+/* SecureScan moisture model, JavaScript port (docs/MOISTURE.md).
+ *
+ * A line-for-line port of ios/SecureScan/Core/Moisture/*.swift (engine 1.0):
+ * the same cells, links, free-water flood, wicking solve, fit to the readings,
+ * "second source likely" hints, scoper tweaks and reports. The phone and the
+ * report builder therefore draw the same physics from the same plan.json.
+ *
+ * Pure and dependency-free. Works as a plain <script> (attaches
+ * globalThis.SecureScanMoisture) and as a CommonJS module (tests).
+ *
+ *   const M = SecureScanMoisture;
+ *   const r = M.run(M.input(plan));      // MoistResult
+ *   const rep = M.report(r);             // faces, cavities, floors, totals, suggestions
+ *   const f = M.floorField(r);           // per-floor-cell wetness + provenance, for the heat map
+ *
+ * Points are [x, y] arrays in metres, plan coordinates (x right, y down the page).
+ */
+(function (root) {
+'use strict';
+
+// ---------- vectors ----------
+const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const mul = (a, k) => [a[0] * k, a[1] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+const len = a => Math.hypot(a[0], a[1]);
+const num = x => (typeof x === 'number' && isFinite(x)) ? x : (typeof x === 'string' && x.trim() !== '' && isFinite(+x) ? +x : null);
+const pt = a => Array.isArray(a) && a.length >= 2 && num(a[0]) !== null && num(a[1]) !== null ? [num(a[0]), num(a[1])] : null;
+const pts = a => Array.isArray(a) ? a.map(pt).filter(Boolean) : [];
+const r3 = x => isFinite(x) ? Math.round(x * 1000) / 1000 : 0;
+const r2 = x => isFinite(x) ? Math.round(x * 100) / 100 : 0;
+const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
+
+// ---------- walls ----------
+function wallOf(id, a, b, height) {
+  const L = len(sub(b, a));
+  const d = L > 1e-9 ? mul(sub(b, a), 1 / L) : [1, 0];
+  const n = [-d[1], d[0]];
+  return {
+    id, a, b, height, length: L, dir: d, normal: n,
+    point: s => add(a, mul(d, s)),
+    along: p => dot(sub(p, a), d),
+    offset: p => dot(sub(p, a), n),
+  };
+}
+
+const sideSign = s => s === 'a' ? 1 : s === 'b' ? -1 : 0;
+function parseSide(any) {
+  if (typeof any === 'string') {
+    const s = any.toLowerCase();
+    if (s === 'a' || s === 'b' || s === 'cavity') return s;
+    if (s === '+1' || s === '1') return 'a';
+    if (s === '-1') return 'b';
+    return null;
+  }
+  const n = num(any);
+  if (n !== null) { if (n > 0) return 'a'; if (n < 0) return 'b'; }
+  return null;
+}
+
+// ---------- materials ----------
+const COVERINGS = ['carpet', 'timber', 'laminate', 'vinyl', 'tile', 'concrete', 'other'];
+function parseCovering(s) {
+  if (typeof s !== 'string') return 'other';
+  s = s.toLowerCase();
+  if (COVERINGS.includes(s)) return s;
+  if (s.includes('carpet')) return 'carpet';
+  if (s.includes('tile')) return 'tile';
+  if (s.includes('vinyl') || s.includes('lino')) return 'vinyl';
+  if (s.includes('lamin') || s.includes('floating') || s.includes('hybrid')) return 'laminate';
+  if (s.includes('timber') || s.includes('wood') || s.includes('board')) return 'timber';
+  if (s.includes('concrete') || s.includes('slab')) return 'concrete';
+  return 'other';
+}
+const FLOOR = {
+  carpet: { wick: 1.10, dryHours: 72, capacity: 4.0, wetLevel: 1.0 },
+  timber: { wick: 0.50, dryHours: 96, capacity: 3.5, wetLevel: 0.9 },
+  laminate: { wick: 0.60, dryHours: 96, capacity: 3.5, wetLevel: 0.9 },
+  vinyl: { wick: 0.45, dryHours: 72, capacity: 4.0, wetLevel: 0.75 },
+  tile: { wick: 0.30, dryHours: 36, capacity: 5.0, wetLevel: 0.6 },
+  concrete: { wick: 0.40, dryHours: 120, capacity: 4.0, wetLevel: 0.8 },
+  other: { wick: 0.55, dryHours: 72, capacity: 3.5, wetLevel: 0.85 },
+};
+const LININGS = {
+  plasterboard: { name: 'plasterboard', wickAlong: 0.35, wickUp: 0.45, dryHours: 48, toCavity: 0.4, toFloor: 1.0, toPlate: 1.0, underSkirting: 0.5, capacity: 0.1, wetLevel: 0.9, fallSpeed: 0.02 },
+  tiled: { name: 'tiled', wickAlong: 0.15, wickUp: 0.10, dryHours: 48, toCavity: 0.02, toFloor: 0.08, toPlate: 0.12, underSkirting: 0.04, capacity: 0.05, wetLevel: 0.5, fallSpeed: 0.02 },
+  render: { name: 'render', wickAlong: 0.35, wickUp: 0.55, dryHours: 96, toCavity: 0.8, toFloor: 0.8, toPlate: 1.0, underSkirting: 0.3, capacity: 0.3, wetLevel: 0.9, fallSpeed: 0.01 },
+};
+function liningNamed(name) {
+  switch (typeof name === 'string' ? name.toLowerCase() : '') {
+    case 'plasterboard': case 'gyprock': case 'drywall': return LININGS.plasterboard;
+    case 'tiled': case 'tile': case 'tiles': case 'waterproofed': case 'membrane': return LININGS.tiled;
+    case 'render': case 'hardplaster': case 'hard plaster': case 'plaster': return LININGS.render;
+    default: return null;
+  }
+}
+const CORES = {
+  stud: { wickAlong: 0.25, wickPlate: 0.8, wickUp: 0.15, dryHours: 120, fallSpeed: 0.5, capacity: 0.2, plateCapacity: 1.0, wetLevel: 1.0, trickleLevel: 0.5, freePlate: true },
+  masonry: { wickAlong: 0.40, wickPlate: 0.40, wickUp: 0.50, dryHours: 168, fallSpeed: 0.05, capacity: 3.0, plateCapacity: 3.0, wetLevel: 0.9, trickleLevel: 0.9, freePlate: false },
+};
+function thresholdFactor(type) {
+  switch (String(type || '').toLowerCase()) {
+    case 'none': case 'flush': case '': return 1.0;
+    case 'strip': case 'bar': case 'trim': return 0.35;
+    case 'ramp': case 'reducer': return 0.25;
+    case 'step': case 'raised': case 'hob': return 0.10;
+    case 'sealed': case 'seal': case 'silicone': case 'waterstop': return 0.02;
+    case 'barrier': case 'blocked': return 0;
+    default: return 0.35;
+  }
+}
+const doorwayFactor = (x, y) => x === y ? 0.7 : 0.35;
+
+const SOURCE_TYPES = ['flexiHose', 'shower', 'pipe', 'roof', 'window', 'appliance', 'unknown'];
+function inferSourceType(label) {
+  const s = String(label || '').toLowerCase();
+  if (s.includes('flexi') || s.includes('hose')) return 'flexiHose';
+  if (s.includes('shower') || s.includes('mixer') || s.includes('bath') || s.includes('spout')) return 'shower';
+  if (s.includes('roof') || s.includes('ceiling') || s.includes('gutter')) return 'roof';
+  if (s.includes('window') || s.includes('door frame') || s.includes('sliding')) return 'window';
+  if (s.includes('wash') || s.includes('dishwasher') || s.includes('appliance') || s.includes('fridge') ||
+      s.includes('hot water') || s.includes('hws') || s.includes('tap')) return 'appliance';
+  if (s.includes('pipe') || s.includes('plumb') || s.includes('burst')) return 'pipe';
+  return 'unknown';
+}
+const PROFILES = {
+  flexiHose: { placement: 'floor', litres: 40, hours: 24 },
+  appliance: { placement: 'floor', litres: 25, hours: 24 },
+  shower: { placement: 'cavity', litres: 1.5, hours: 720 },
+  pipe: { placement: 'cavity', litres: 6, hours: 72 },
+  roof: { placement: 'face', litres: 4, hours: 48 },
+  window: { placement: 'face', litres: 2, hours: 48 },
+  unknown: { placement: 'floor', litres: 8, hours: 72 },
+};
+function parseIntensity(any) {
+  const n = num(any);
+  if (n !== null) return n > 0 ? n : null;
+  switch (typeof any === 'string' ? any.toLowerCase() : '') {
+    case 'light': case 'slow': case 'minor': return 0.35;
+    case 'moderate': case 'medium': return 1;
+    case 'heavy': case 'major': return 3;
+    case 'severe': case 'flood': return 8;
+    default: return null;
+  }
+}
+const intensityName = x => x < 0.6 ? 'light' : x < 1.8 ? 'moderate' : x < 5 ? 'heavy' : 'severe';
+
+// ---------- meter scale ----------
+const DAMP = 0.2, WET = 0.4;
+function makeScale(t, references) {
+  const damp = t.damp;
+  const wet = Math.max(t.wet, t.damp + 0.5);
+  const refs = (references || []).filter(v => v < t.damp).sort((a, b) => a - b);
+  const median = refs.length ? refs[Math.floor(refs.length / 2)] : null;
+  const base = Math.min(median !== null ? median : t.damp * 2 / 3, damp - 0.5);
+  const saturated = wet + 2 * (wet - damp) + 10;
+  return {
+    base, damp, wet, saturated,
+    wetness(v) {
+      if (v <= base) return 0;
+      if (v < damp) return DAMP * (v - base) / (damp - base);
+      if (v < wet) return DAMP + (WET - DAMP) * (v - damp) / (wet - damp);
+      return Math.min(1, WET + (1 - WET) * (v - wet) / (saturated - wet));
+    },
+    value(w) {
+      if (w <= 0) return base;
+      if (w < DAMP) return base + (damp - base) * w / DAMP;
+      if (w < WET) return damp + (wet - damp) * (w - DAMP) / (WET - DAMP);
+      return wet + (saturated - wet) * (Math.min(w, 1) - WET) / (1 - WET);
+    },
+    stateOfValue: v => v >= wet ? 'wet' : v >= damp ? 'damp' : 'dry',
+  };
+}
+const stateOf = w => w >= WET ? 'wet' : w >= DAMP ? 'damp' : 'dry';
+
+// ---------- geometry ----------
+const G = {
+  inside(p, poly) {
+    if (!poly || poly.length < 3) return false;
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i], b = poly[j];
+      if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c;
+    }
+    return c;
+  },
+  signedArea(poly) {
+    if (!poly || poly.length < 3) return 0;
+    let s = 0;
+    for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; s += a[0] * b[1] - b[0] * a[1]; }
+    return s / 2;
+  },
+  area(poly) { return Math.abs(G.signedArea(poly)); },
+  cross(p, q, a, b) {
+    const r = sub(q, p), s = sub(b, a);
+    const den = r[0] * s[1] - r[1] * s[0];
+    if (Math.abs(den) <= 1e-12) return null;
+    const ap = sub(a, p);
+    const u = (ap[0] * s[1] - ap[1] * s[0]) / den;
+    const t = (ap[0] * r[1] - ap[1] * r[0]) / den;
+    return u >= 0 && u <= 1 && t >= 0 && t <= 1 ? t : null;
+  },
+  extend(a, b, d) {
+    const l = len(sub(b, a));
+    if (l <= 1e-9) return [a, b];
+    const u = mul(sub(b, a), 1 / l);
+    return [sub(a, mul(u, d)), add(b, mul(u, d))];
+  },
+  distanceToSegment(p, a, b) {
+    const ab = sub(b, a), l2 = dot(ab, ab);
+    const t = l2 > 1e-12 ? clamp(dot(sub(p, a), ab) / l2, 0, 1) : 0;
+    return len(sub(p, add(a, mul(ab, t))));
+  },
+  distanceToPolygonEdge(p, poly) {
+    if (!poly || poly.length < 2) return Infinity;
+    let d = Infinity;
+    for (let i = 0; i < poly.length; i++) d = Math.min(d, G.distanceToSegment(p, poly[i], poly[(i + 1) % poly.length]));
+    return d;
+  },
+};
+
+// ---------- options ----------
+function defaultOptions() {
+  return { cellSize: 0.10, fitCellSize: 0.20, maxWallHeight: 1.2, hoursSinceEvent: null, fit: true, reach: 4.5,
+    readingRadius: 0.4, floorReadingRadius: 0.25, residualLength: 0, warpLength: 1.5, maxIterations: 220, fitIterations: 60 };
+}
+
+// ---------- plan.json -> input (MoisturePlan.input) ----------
+function input(plan, explicitVisit, options) {
+  plan = plan || {};
+  const inp = { walls: [], openings: [], rooms: [], floors: [], floorThresholds: [], sources: [], readings: [],
+    thresholds: { damp: 15, wet: 20 }, tweaks: [], options: Object.assign(defaultOptions(), options || {}) };
+  const markup = plan.markup && typeof plan.markup === 'object' ? plan.markup : {};
+  const model = markup.moistureModel && typeof markup.moistureModel === 'object' ? markup.moistureModel : {};
+  for (const w of Array.isArray(plan.walls) ? plan.walls : []) {
+    const a = pt(w && w.a), b = pt(w && w.b);
+    if (!w || typeof w.id !== 'string' || !a || !b) continue;
+    const h = num(w.height);
+    inp.walls.push(wallOf(w.id, a, b, h !== null && h > 0.3 ? h : 2.4));
+  }
+  (Array.isArray(plan.openings) ? plan.openings : []).forEach((o, k) => {
+    const a = pt(o && o.a), b = pt(o && o.b);
+    if (!a || !b) return;
+    const type = typeof o.type === 'string' ? o.type : 'opening';
+    const sill = num(o.sill), height = num(o.height);
+    inp.openings.push({ id: typeof o.id === 'string' ? o.id : 'o' + (k + 1), type, wallId: typeof o.wallId === 'string' ? o.wallId : null, a, b,
+      sill: sill !== null ? sill : (type === 'window' ? 0.9 : 0), height: height !== null ? height : (type === 'window' ? 1.2 : 2.04),
+      isPassage: type === 'door' || type === 'opening' });
+  });
+  (Array.isArray(plan.rooms) ? plan.rooms : []).forEach((r, k) => {
+    const poly = pts(r && r.polygon);
+    if (poly.length < 3) return;
+    inp.rooms.push({ id: typeof r.id === 'string' ? r.id : 'r' + (k + 1), name: typeof r.name === 'string' ? r.name : '', polygon: poly });
+  });
+  (Array.isArray(markup.floors) ? markup.floors : []).forEach((f, k) => {
+    const poly = pts(f && f.polygon);
+    if (poly.length < 3) return;
+    inp.floors.push({ id: typeof f.id === 'string' ? f.id : 'f' + (k + 1), polygon: poly, covering: parseCovering(f.type) });
+  });
+  (Array.isArray(markup.floorThresholds) ? markup.floorThresholds : []).forEach((t, k) => {
+    const a = pt(t && t.a), b = pt(t && t.b);
+    if (!a || !b) return;
+    inp.floorThresholds.push({ id: typeof t.id === 'string' ? t.id : 't' + (k + 1), a, b, type: typeof t.type === 'string' ? t.type : 'strip' });
+  });
+  if (markup.thresholds && typeof markup.thresholds === 'object') {
+    const d = num(markup.thresholds.damp), w = num(markup.thresholds.wet);
+    inp.thresholds = { damp: d !== null ? d : 15, wet: w !== null ? w : 20 };
+  }
+  (Array.isArray(markup.sources) ? markup.sources : []).forEach((s, k) => {
+    const pos = pt(s && s.pos);
+    if (!pos) return;
+    const label = typeof s.label === 'string' ? s.label : '';
+    const type = SOURCE_TYPES.includes(s.type) ? s.type : inferSourceType(label);
+    const src = { id: typeof s.id === 'string' ? s.id : 's' + (k + 1), label, type, pos, wallId: typeof s.wallId === 'string' ? s.wallId : null,
+      height: num(s.height), side: parseSide(s.side), onFloor: s.placement === 'floor', intensity: 1, intensityFixed: false };
+    const i = parseIntensity(s.intensity);
+    if (i !== null) { src.intensity = i; src.intensityFixed = true; }
+    inp.sources.push(src);
+  });
+
+  const visit = explicitVisit || (typeof model.visit === 'string' ? model.visit : null);
+  const visitOrder = {};
+  (Array.isArray(markup.visits) ? markup.visits : []).forEach((v, i) => { if (v && typeof v.id === 'string' && !(v.id in visitOrder)) visitOrder[v.id] = i; });
+  const all = Array.isArray(markup.readings) ? markup.readings : [];
+  const latestMarkVisit = {};
+  if (!visit) {
+    for (const r of all) {
+      if (!r || r.kind !== 'boundary' || typeof r.wallId !== 'string') continue;
+      const o = visitOrder[r.visit || 'v1'] || 0;
+      latestMarkVisit[r.wallId] = Math.max(r.wallId in latestMarkVisit ? latestMarkVisit[r.wallId] : -Infinity, o);
+    }
+  }
+  all.forEach((r, k) => {
+    if (!r || typeof r !== 'object') return;
+    const kindName = typeof r.kind === 'string' ? r.kind : 'reading';
+    if (kindName !== 'reading' && kindName !== 'boundary') return;
+    let pos = pt(r.pos);
+    const wallId = typeof r.wallId === 'string' ? r.wallId : null;
+    const t = num(r.wallT);
+    if (wallId && t !== null) { const w = inp.walls.find(x => x.id === wallId); if (w) pos = add(w.a, mul(sub(w.b, w.a), t)); }
+    if (!pos) return;
+    const n = num(r.n);
+    const reading = { id: typeof r.id === 'string' ? r.id : 'm' + (k + 1), n: n !== null ? Math.trunc(n) : null,
+      kind: kindName === 'boundary' ? 'boundary' : 'reading', value: null, material: typeof r.material === 'string' ? r.material : '',
+      pos, wallId, height: num(r.height), side: parseSide(r.side), cam: pt(r.cam), reference: r.reference === true };
+    const itemVisit = typeof r.visit === 'string' ? r.visit : 'v1';
+    if (reading.kind === 'boundary') {
+      if (visit) { if (itemVisit !== visit) return; }
+      else if (reading.wallId && reading.wallId in latestMarkVisit) { if ((visitOrder[itemVisit] || 0) !== latestMarkVisit[reading.wallId]) return; }
+    } else if (visit) {
+      if (Array.isArray(r.history) && r.history.length) {
+        const e = r.history.find(x => x && x.visit === visit);
+        const x = e ? num(e.value) : null;
+        if (x === null) return;
+        reading.value = x;
+      } else {
+        const x = num(r.value);
+        if (itemVisit !== visit || x === null) return;
+        reading.value = x;
+      }
+    } else {
+      const x = num(r.value);
+      if (x === null) return;
+      reading.value = x;
+    }
+    reading.isTiled = /til(e|ing)/i.test(reading.material);
+    inp.readings.push(reading);
+  });
+  const h = num(model.hoursSinceEvent);
+  if (h !== null && h > 0 && inp.options.hoursSinceEvent == null) inp.options.hoursSinceEvent = h;
+  inp.tweaks = (Array.isArray(model.tweaks) ? model.tweaks : []).map(tweak).filter(Boolean);
+  return inp;
+}
+
+const TWEAK_KINDS = ['brush', 'tideLine', 'floorOutline', 'barrier', 'source', 'lining', 'construction'];
+function tweak(d) {
+  if (!d || !TWEAK_KINDS.includes(d.kind)) return null;
+  const t = { id: typeof d.id === 'string' ? d.id : d.kind, kind: d.kind,
+    surface: ['floor', 'face', 'cavity'].includes(d.surface) ? d.surface : null,
+    wallId: typeof d.wallId === 'string' ? d.wallId : null, side: parseSide(d.side), points: pts(d.points), radius: 0.25,
+    state: ['dry', 'damp', 'wet'].includes(d.state) ? d.state : null, sourceId: typeof d.sourceId === 'string' ? d.sourceId : null,
+    intensity: parseIntensity(d.intensity), sourceType: typeof d.type === 'string' ? d.type : null,
+    placement: typeof d.placement === 'string' ? d.placement : null, value: typeof d.value === 'string' ? d.value : null,
+    at: typeof d.at === 'string' ? d.at : null };
+  if (!t.points.length) { const a = pt(d.a), b = pt(d.b); if (a && b) t.points = [a, b]; }
+  if (!t.points.length) { const p = pt(d.pos); if (p) t.points = [p]; }
+  const r = num(d.radius);
+  if (r !== null && r > 0) t.radius = r;
+  return t;
+}
+
+// ---------- setup ----------
+function wallSetups(inp) {
+  return inp.walls.map(w => {
+    let masonry = false;
+    for (const t of inp.tweaks) if (t.kind === 'construction' && t.wallId === w.id) {
+      const v = (t.value || '').toLowerCase();
+      masonry = v.startsWith('mason') || v.includes('brick');
+    }
+    const base = masonry ? LININGS.render : LININGS.plasterboard;
+    let la = base, lb = base;
+    for (const r of inp.readings) if (r.wallId === w.id && r.isTiled) {
+      if (r.side === 'a') la = LININGS.tiled;
+      if (r.side === 'b') lb = LININGS.tiled;
+    }
+    for (const t of inp.tweaks) if (t.kind === 'lining' && t.wallId === w.id) {
+      const l = liningNamed(t.value);
+      if (!l) continue;
+      if (t.side === 'a') la = l; else if (t.side === 'b') lb = l;
+    }
+    return { core: masonry ? CORES.masonry : CORES.stud, masonry, liningA: la, liningB: lb, lining: s => s === 'b' ? lb : la };
+  });
+}
+const barriersOf = inp => inp.tweaks.filter(t => t.kind === 'barrier' && t.points.length >= 2).map(t => [t.points[0], t.points[1]]);
+function defaultCovering(name) {
+  const n = String(name || '').toLowerCase();
+  for (const k of ['bath', 'ensuite', 'en-suite', 'shower', 'laundry', 'wc', 'toilet', 'powder']) if (n.includes(k)) return 'tile';
+  return 'other';
+}
+const harmonic = (a, b) => a + b > 0 ? 2 * a * b / (a + b) : 0;
+const THRESHOLD_PENALTY = 0.5, UNDER_WALL_IN = 3.0, UNDER_WALL_OUT = 1.0;
+const CLS = { floor: 0, faceAlong: 1, faceUp: 2, cavity: 3, lining: 4, plate: 5, faceFloor: 6, cavityFloor: 7 };
+
+// ---------- grid ----------
+class Grid {
+  constructor(inp, cellSize) {
+    this.h = Math.max(0.04, cellSize);
+    this.input = inp;
+    this.setups = wallSetups(inp);
+    this.cells = []; this.links = []; this.walls = [];
+    this.origin = [0, 0]; this.nx = 0; this.ny = 0; this.floorIndex = [];
+    this.barriers = [];
+    this.buildGaps();
+    const flows = [];
+    this.buildFloor(flows);
+    this.buildWalls(flows);
+    this.finish(flows);
+  }
+  get count() { return this.cells.length; }
+
+  buildGaps() {
+    const inp = this.input;
+    this.gaps = inp.walls.map(() => []);
+    for (const o of inp.openings) {
+      let wi = o.wallId ? inp.walls.findIndex(w => w.id === o.wallId) : -1;
+      if (wi < 0) {
+        let best = [0, -1];
+        inp.walls.forEach((w, i) => {
+          if (w.length <= 0.05) return;
+          const e = Math.max(Math.abs(w.offset(o.a)), Math.abs(w.offset(o.b)));
+          const mid = (w.along(o.a) + w.along(o.b)) * 0.5;
+          if (!(mid >= -0.05 && mid <= w.length + 0.05)) return;
+          if (e < 0.1 && (best[1] < 0 || e < best[0])) best = [e, i];
+        });
+        wi = best[1];
+      }
+      if (wi < 0) continue;
+      const w = inp.walls[wi];
+      const s0 = Math.min(w.along(o.a), w.along(o.b)), s1 = Math.max(w.along(o.a), w.along(o.b));
+      this.gaps[wi].push({ s0, s1, sill: o.sill, top: o.sill + o.height, passage: o.isPassage });
+    }
+  }
+
+  crossing(p, q) {
+    let doorway = false;
+    const ws = this.input.walls;
+    for (let i = 0; i < ws.length; i++) {
+      const w = ws[i];
+      const t = G.cross(p, q, w.a, w.b);
+      if (t === null) continue;
+      const s = t * w.length;
+      if (this.gaps[i].some(g => g.passage && g.sill < 0.3 && s >= g.s0 - 0.02 && s <= g.s1 + 0.02)) doorway = true;
+      else return { blocked: true, doorway: false };
+    }
+    return { blocked: false, doorway };
+  }
+
+  floorD(c) { const m = FLOOR[this.cells[c].covering || 'other']; return m.wick * m.wick / m.dryHours; }
+
+  buildFloor(flows) {
+    const inp = this.input, h = this.h;
+    const all = inp.rooms.flatMap(r => r.polygon);
+    if (!all.length) return;
+    let lo = all[0].slice(), hi = all[0].slice();
+    for (const p of all) { lo = [Math.min(lo[0], p[0]), Math.min(lo[1], p[1])]; hi = [Math.max(hi[0], p[0]), Math.max(hi[1], p[1])]; }
+    if (![lo[0], lo[1], hi[0], hi[1]].every(isFinite)) return;
+    const spanX = Math.max(0.1, hi[0] - lo[0]), spanY = Math.max(0.1, hi[1] - lo[1]);
+    const rawNx = Math.max(1, Math.ceil(spanX / h - 1e-9)), rawNy = Math.max(1, Math.ceil(spanY / h - 1e-9));
+    if (rawNx * rawNy > 250000) return;
+    this.origin = lo; this.nx = rawNx; this.ny = rawNy;
+    const nx = this.nx, ny = this.ny;
+    this.floorIndex = new Array(nx * ny).fill(-1);
+    const roomAreas = inp.rooms.map(r => G.area(r.polygon));
+    const zoneAreas = inp.floors.map(z => G.area(z.polygon));
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const p = [lo[0] + (i + 0.5) * h, lo[1] + (j + 0.5) * h];
+      let room = -1;
+      inp.rooms.forEach((r, k) => { if (G.inside(p, r.polygon) && (room < 0 || roomAreas[k] < roomAreas[room])) room = k; });
+      if (room < 0) continue;
+      let zone = -1;
+      inp.floors.forEach((z, k) => { if (G.inside(p, z.polygon) && (zone < 0 || zoneAreas[k] < zoneAreas[zone])) zone = k; });
+      const cov = zone >= 0 ? inp.floors[zone].covering : defaultCovering(inp.rooms[room].name);
+      const m = FLOOR[cov];
+      this.floorIndex[j * nx + i] = this.cells.length;
+      this.cells.push({ surface: 'floor', wall: -1, side: null, col: i, row: j, room, covering: cov, pos: p, along: 0, z: 0,
+        area: h * h, capacity: m.capacity * h * h, wetLevel: m.wetLevel, dryRate: 1 / m.dryHours });
+    }
+    const barriers = barriersOf(inp).map(b => G.extend(b[0], b[1], 0.03));
+    this.barriers = barriers;
+    const thresholds = inp.floorThresholds.map(t => [G.extend(t.a, t.b, 0.05), t.type]);
+    const linkPair = (c, n, diag) => {
+      const p = this.cells[c].pos, q = this.cells[n].pos;
+      if (barriers.some(b => G.cross(p, q, b[0], b[1]) !== null)) return;
+      const x = this.crossing(p, q);
+      if (x.blocked) return;
+      let f = null;
+      for (const t of thresholds) if (G.cross(p, q, t[0][0], t[0][1]) !== null) f = Math.min(f === null ? 1 : f, thresholdFactor(t[1]));
+      if (f === null && x.doorway) f = doorwayFactor(this.cells[c].covering || 'other', this.cells[n].covering || 'other');
+      const factor = f === null ? 1 : f;
+      if (!(factor > 0)) return;
+      if (!diag) {
+        const k = harmonic(this.floorD(c), this.floorD(n)) / (h * h) * factor;
+        this.links.push({ from: c, to: n, k0: k, kg: 0, cls: CLS.floor });
+        this.links.push({ from: n, to: c, k0: k, kg: 0, cls: CLS.floor });
+      }
+      const cost = (diag ? h * Math.SQRT2 : h) + (1 / factor - 1) * THRESHOLD_PENALTY;
+      flows.push([c, n, cost], [n, c, cost]);
+    };
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const c = this.floorIndex[j * nx + i];
+      if (c < 0) continue;
+      for (const [di, dj] of [[1, 0], [0, 1]]) {
+        if (i + di >= nx || j + dj >= ny) continue;
+        const n = this.floorIndex[(j + dj) * nx + i + di];
+        if (n >= 0) linkPair(c, n, false);
+      }
+      for (const di of [1, -1]) {
+        if (i + di < 0 || i + di >= nx || j + 1 >= ny) continue;
+        const n = this.floorIndex[(j + 1) * nx + i + di];
+        if (n >= 0) linkPair(c, n, true);
+      }
+    }
+  }
+
+  floorCell(p) {
+    if (!this.nx) return null;
+    const i = Math.floor((p[0] - this.origin[0]) / this.h), j = Math.floor((p[1] - this.origin[1]) / this.h);
+    if (i < 0 || j < 0 || i >= this.nx || j >= this.ny) return null;
+    const c = this.floorIndex[j * this.nx + i];
+    return c >= 0 ? c : null;
+  }
+
+  nearestFloorCell(p, maxDist = 0.5, room = null) {
+    const direct = this.floorCell(p);
+    if (direct !== null && (room === null || this.cells[direct].room === room)) return direct;
+    if (!this.nx) return null;
+    const ci = Math.floor((p[0] - this.origin[0]) / this.h), cj = Math.floor((p[1] - this.origin[1]) / this.h);
+    const r = Math.ceil(maxDist / this.h);
+    const j0 = Math.max(0, cj - r), j1 = Math.min(this.ny - 1, cj + r), i0 = Math.max(0, ci - r), i1 = Math.min(this.nx - 1, ci + r);
+    if (j0 > j1 || i0 > i1) return null;
+    let bestD = Infinity, best = -1;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const c = this.floorIndex[j * this.nx + i];
+      if (c < 0 || (room !== null && this.cells[c].room !== room)) continue;
+      const d = len(sub(this.cells[c].pos, p));
+      if (d <= maxDist && d < bestD) { bestD = d; best = c; }
+    }
+    return best >= 0 ? best : null;
+  }
+
+  roomIndex(p) {
+    let best = -1, bestArea = Infinity;
+    this.input.rooms.forEach((r, k) => { if (G.inside(p, r.polygon)) { const a = G.area(r.polygon); if (a < bestArea) { best = k; bestArea = a; } } });
+    return best;
+  }
+
+  buildWalls(flows) {
+    const inp = this.input, h = this.h;
+    const maxH = Math.max(h, inp.options.maxWallHeight);
+    inp.walls.forEach((w, wi) => {
+      const L = w.length;
+      if (L < 0.05) return;
+      const cols = Math.max(1, Math.round(L / h));
+      const cw = L / cols;
+      const rows = Math.max(1, Math.ceil(Math.min(maxH, Math.max(w.height, h)) / h - 1e-9));
+      const setup = this.setups[wi];
+      const layout = { wall: wi, cols, rows, colWidth: cw, index: new Array(3 * cols * rows).fill(-1),
+        faceRoom: [new Array(cols).fill(-1), new Array(cols).fill(-1)] };
+      layout.cell = (side, col, row) => {
+        if (col < 0 || col >= cols || row < 0 || row >= rows) return -1;
+        const s = side === 'a' ? 0 : side === 'b' ? 1 : 2;
+        return layout.index[(s * cols + col) * rows + row];
+      };
+      for (let c = 0; c < cols; c++) {
+        const wp = w.point((c + 0.5) * cw);
+        ['a', 'b'].forEach((side, k) => { layout.faceRoom[k][c] = this.roomIndex(add(wp, mul(w.normal, sideSign(side) * 0.15))); });
+      }
+      ['a', 'b', 'cavity'].forEach((side, k) => {
+        for (let c = 0; c < cols; c++) {
+          if (k < 2 && layout.faceRoom[k][c] < 0) continue;
+          if (k === 2 && layout.faceRoom[0][c] < 0 && layout.faceRoom[1][c] < 0) continue;
+          const s = (c + 0.5) * cw;
+          for (let r = 0; r < rows; r++) {
+            const z = (r + 0.5) * h;
+            if (this.gaps[wi].some(g => s >= g.s0 && s <= g.s1 && z >= g.sill && z <= g.top)) continue;
+            const cell = { surface: k < 2 ? 'face' : 'cavity', wall: wi, side, col: c, row: r, room: k < 2 ? layout.faceRoom[k][c] : -1,
+              covering: null, pos: w.point(s), along: s, z, area: cw * h, capacity: 0, wetLevel: 1, dryRate: 0 };
+            if (k < 2) {
+              const lin = setup.lining(side);
+              cell.capacity = lin.capacity * cw * h; cell.wetLevel = lin.wetLevel; cell.dryRate = 1 / lin.dryHours;
+            } else {
+              cell.capacity = (r === 0 ? setup.core.plateCapacity : setup.core.capacity) * cw * h;
+              cell.wetLevel = r === 0 ? setup.core.wetLevel : setup.core.trickleLevel;
+              cell.dryRate = 1 / setup.core.dryHours;
+            }
+            layout.index[(k * cols + c) * rows + r] = this.cells.length;
+            this.cells.push(cell);
+          }
+        }
+      });
+      this.linkWall(layout, setup, w, flows);
+      this.walls.push(layout);
+    });
+  }
+
+  linkWall(L, setup, w, flows) {
+    const h = this.h, hh = h * h, cw = L.colWidth, core = setup.core;
+    for (const side of ['a', 'b', 'cavity']) {
+      const lin = side === 'cavity' ? null : setup.lining(side);
+      for (let c = 0; c < L.cols; c++) for (let r = 0; r < L.rows; r++) {
+        const i = L.cell(side, c, r);
+        if (i < 0) continue;
+        const e = L.cell(side, c + 1, r);
+        const p0 = w.point((c + 0.5) * cw), p1 = w.point((c + 1.5) * cw);
+        if (e >= 0 && !this.barriers.some(b => G.cross(p0, p1, b[0], b[1]) !== null)) {
+          let k;
+          if (lin) k = lin.wickAlong * lin.wickAlong / lin.dryHours / (cw * cw);
+          else { const wk = r === 0 ? core.wickPlate : core.wickAlong; k = wk * wk / core.dryHours / (cw * cw); }
+          const cls = lin ? CLS.faceAlong : CLS.cavity;
+          this.links.push({ from: i, to: e, k0: k, kg: 0, cls }, { from: e, to: i, k0: k, kg: 0, cls });
+          if (!lin && r === 0 && core.freePlate) flows.push([i, e, cw], [e, i, cw]);
+        }
+        const u = L.cell(side, c, r + 1);
+        if (u >= 0) {
+          let k, g, cls;
+          if (lin) { k = lin.wickUp * lin.wickUp / lin.dryHours / hh; g = lin.fallSpeed / h; cls = CLS.faceUp; }
+          else { k = core.wickUp * core.wickUp / core.dryHours / hh; g = core.fallSpeed / h; cls = CLS.cavity; }
+          this.links.push({ from: i, to: u, k0: k, kg: 0, cls }, { from: u, to: i, k0: k, kg: g, cls });
+          flows.push([u, i, 0]);
+        }
+      }
+    }
+    ['a', 'b'].forEach((side, k) => {
+      const lin = setup.lining(side);
+      const dUp = lin.wickUp * lin.wickUp / lin.dryHours;
+      for (let c = 0; c < L.cols; c++) for (let r = 0; r < L.rows; r++) {
+        const f = L.cell(side, c, r);
+        if (f < 0) continue;
+        const v = L.cell('cavity', c, r);
+        if (v >= 0) {
+          const kl = lin.toCavity * dUp / hh;
+          this.links.push({ from: f, to: v, k0: kl, kg: 0, cls: CLS.lining }, { from: v, to: f, k0: kl, kg: 0, cls: CLS.lining });
+          if (r === 0) {
+            const kp = lin.toPlate * 2 * dUp / hh;
+            this.links.push({ from: f, to: v, k0: kp, kg: 0, cls: CLS.plate }, { from: v, to: f, k0: kp, kg: 0, cls: CLS.plate });
+          }
+        }
+        if (r !== 0) continue;
+        const fl = this.floorBeside(w, this.cells[f].along, side, L.faceRoom[k][c]);
+        if (fl === null) continue;
+        const kf = lin.toFloor * 2 * Math.min(this.floorD(fl), dUp) / hh;
+        this.links.push({ from: f, to: fl, k0: kf, kg: 0, cls: CLS.faceFloor }, { from: fl, to: f, k0: kf, kg: 0, cls: CLS.faceFloor });
+        flows.push([f, fl, h]);
+        if (v >= 0) {
+          const kc = lin.underSkirting * this.floorD(fl) / hh;
+          this.links.push({ from: v, to: fl, k0: kc, kg: 0, cls: CLS.cavityFloor }, { from: fl, to: v, k0: kc, kg: 0, cls: CLS.cavityFloor });
+          if (setup.core.freePlate && lin.underSkirting > 0) {
+            flows.push([v, fl, h + (1 / lin.underSkirting - 1) * UNDER_WALL_OUT]);
+            flows.push([fl, v, h + (1 / lin.underSkirting - 1) * UNDER_WALL_IN]);
+          }
+        }
+      }
+    });
+  }
+
+  floorBeside(w, s, side, room) {
+    const base = w.point(s);
+    for (const off of [0.5, 1.5, 2.5]) {
+      const p = add(base, mul(w.normal, sideSign(side) * off * this.h));
+      const c = this.floorCell(p);
+      if (c !== null && w.offset(this.cells[c].pos) * sideSign(side) > 0 && (room < 0 || this.cells[c].room === room)) return c;
+    }
+    return null;
+  }
+
+  layoutOf(wi) { return this.walls.find(L => L.wall === wi) || null; }
+
+  wallCell(wi, side, along, height) {
+    const L = this.layoutOf(wi);
+    if (!L) return null;
+    const c0 = Math.min(L.cols - 1, Math.max(0, Math.floor(along / L.colWidth)));
+    const r = Math.min(L.rows - 1, Math.max(0, Math.floor(Math.max(0, height) / this.h)));
+    for (let d = 0; d < Math.max(1, Math.min(L.cols, 8)); d++) {
+      for (const c of d === 0 ? [c0] : [c0 - d, c0 + d]) { const i = L.cell(side, c, r); if (i >= 0) return i; }
+    }
+    return null;
+  }
+
+  cellMatching(other) {
+    if (other.surface === 'floor') return this.floorCell(other.pos);
+    if (!other.side) return null;
+    return this.wallCell(other.wall, other.side, other.along, other.z);
+  }
+
+  finish(flows) {
+    const n = this.cells.length, links = this.links;
+    const countIn = new Array(n + 1).fill(0);
+    for (const l of links) countIn[l.to + 1]++;
+    for (let i = 0; i < n; i++) countIn[i + 1] += countIn[i];
+    this.inStart = countIn;
+    const fill = countIn.slice();
+    const inLink = new Array(links.length);
+    links.forEach((l, e) => { inLink[fill[l.to]++] = e; });
+    this.inFrom = Int32Array.from(inLink, e => links[e].from);
+    this.inK0 = Float64Array.from(inLink, e => links[e].k0);
+    this.inKg = Float64Array.from(inLink, e => links[e].kg);
+    this.inClass = Int32Array.from(inLink, e => links[e].cls);
+    const countOut = new Array(n + 1).fill(0);
+    for (const f of flows) countOut[f[0] + 1]++;
+    for (let i = 0; i < n; i++) countOut[i + 1] += countOut[i];
+    this.flowStart = countOut;
+    this.flowTo = new Int32Array(flows.length);
+    this.flowCost = new Float64Array(flows.length);
+    const put = countOut.slice();
+    for (const f of flows) { this.flowTo[put[f[0]]] = f[1]; this.flowCost[put[f[0]]] = f[2]; put[f[0]]++; }
+  }
+}
+
+// ---------- solver ----------
+const omegaOf = s => s === 'floor' ? 1.85 : s === 'face' ? 1.6 : 1.1;
+
+function conductance(g, params, hours) {
+  const n = g.count;
+  const scale = new Array(8).fill(1);
+  scale[CLS.floor] = params.floorSpread * params.floorSpread;
+  scale[CLS.faceUp] = params.rise * params.rise;
+  scale[CLS.lining] = params.lining;
+  const m = g.inFrom.length;
+  const inK = new Float64Array(m), out = new Float64Array(n);
+  for (let p = 0; p < m; p++) { const k = g.inK0[p] * scale[g.inClass[p]] + g.inKg[p]; inK[p] = k; out[g.inFrom[p]] += k; }
+  const s = hours > 0 ? 1 / hours : 0;
+  const denom = new Float64Array(n), om = new Float64Array(n);
+  for (let i = 0; i < n; i++) { denom[i] = out[i] + g.cells[i].dryRate + s; om[i] = omegaOf(g.cells[i].surface); }
+  return { inK, denom, omega: om };
+}
+
+class Heap {
+  constructor() { this.items = []; }
+  static less(a, b) { return a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]); }
+  get peek() { return this.items.length ? this.items[0] : null; }
+  push(cost, cell) {
+    const it = this.items; it.push([cost, cell]);
+    let i = it.length - 1;
+    while (i > 0) { const p = (i - 1) >> 1; if (Heap.less(it[i], it[p])) { [it[i], it[p]] = [it[p], it[i]]; i = p; } else break; }
+  }
+  pop() {
+    const it = this.items;
+    if (!it.length) return null;
+    const top = it[0], last = it.pop();
+    if (it.length) {
+      it[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1; let m = i;
+        if (l < it.length && Heap.less(it[l], it[m])) m = l;
+        if (r < it.length && Heap.less(it[r], it[m])) m = r;
+        if (m === i) break;
+        [it[i], it[m]] = [it[m], it[i]]; i = m;
+      }
+    }
+    return top;
+  }
+}
+
+// a leak in a wall fades along its run; water spilled on a floor pools more evenly before it fades
+const FLOOD_FADE = 0.65, FLOOR_FLOOD_FADE = 0.3;
+function flood(g, start, litres, fade) {
+  if (start === null || start < 0 || start >= g.count || !(litres > 0)) return [];
+  if (fade === undefined) fade = g.cells[start].surface === 'floor' ? FLOOR_FLOOD_FADE : FLOOD_FADE;
+  const dist = new Float64Array(g.count).fill(Infinity);
+  const done = new Uint8Array(g.count);
+  const heap = new Heap();
+  dist[start] = 0; heap.push(0, start);
+  let left = litres;
+  const out = [];
+  while (left > 1e-9) {
+    const top = heap.pop();
+    if (!top) break;
+    const d = top[0];
+    if (done[top[1]] || d > dist[top[1]]) continue;
+    const group = [top[1]]; done[top[1]] = 1;
+    while (heap.peek && heap.peek[0] <= d + 1e-9) {
+      const nx = heap.pop();
+      if (!done[nx[1]] && nx[0] <= dist[nx[1]]) { done[nx[1]] = 1; group.push(nx[1]); }
+    }
+    let need = 0;
+    for (const c of group) need += Math.max(g.cells[c].capacity, 1e-6);
+    const frac = Math.min(1, left / need);
+    left -= need * frac;
+    for (const c of group) out.push([c, g.cells[c].wetLevel * frac, d]);
+    for (const c of group) {
+      for (let e = g.flowStart[c]; e < g.flowStart[c + 1]; e++) {
+        const to = g.flowTo[e], nd = d + g.flowCost[e];
+        if (!done[to] && nd < dist[to] - 1e-12) { dist[to] = nd; heap.push(nd, to); }
+      }
+    }
+  }
+  // Wettest where the water lands and less wet the further it had to run to get somewhere (along the bottom
+  // plate, out across the floor): the falling column below a leak costs nothing, so it stays at full strength,
+  // and the far end of the run keeps about a third. The fixed spread then carries on from there.
+  const dmax = out.reduce((m, e) => Math.max(m, e[2]), 0);
+  return out.map(([c, wet, d]) => [c, dmax > 1e-9 ? wet * (1 - fade * Math.pow(d / dmax, 0.8)) : wet]);
+}
+
+function activeCells(g, seeds, reach) {
+  const INF = 0x7fffffff;
+  const hops = new Int32Array(g.count).fill(INF);
+  const queue = [];
+  for (const s of seeds) if (s >= 0 && s < g.count && hops[s] !== 0) { hops[s] = 0; queue.push(s); }
+  const limit = Math.max(1, Math.trunc(reach / g.h));
+  for (let head = 0; head < queue.length; head++) {
+    const c = queue[head], hc = hops[c];
+    if (hc >= limit) continue;
+    for (let p = g.inStart[c]; p < g.inStart[c + 1]; p++) {
+      const j = g.inFrom[p];
+      if (hops[j] === INF) { hops[j] = hc + 1; queue.push(j); }
+    }
+  }
+  const act = new Uint8Array(g.count);
+  for (let i = 0; i < g.count; i++) act[i] = hops[i] !== INF ? 1 : 0;
+  return act;
+}
+
+function sor(g, k, pin, lo, hi, initial, active, maxIterations, tolerance) {
+  const n = g.count;
+  const w = initial ? Float64Array.from(initial) : new Float64Array(n);
+  const order = [];
+  for (let i = 0; i < n; i++) {
+    if (pin[i] >= 0) w[i] = Math.min(Math.max(pin[i], lo[i]), hi[i]);
+    else if (active[i]) { w[i] = Math.min(Math.max(w[i], lo[i]), hi[i]); order.push(i); }
+    else w[i] = Math.min(Math.max(0, lo[i]), hi[i]);
+  }
+  let degree = 0;
+  for (const i of order) degree += g.inStart[i + 1] - g.inStart[i];
+  const K = k.inK, F = g.inFrom, D = k.denom, OM = k.omega, S = g.inStart;
+  let iterations = 0;
+  for (let it = 0; it < maxIterations; it++) {
+    let maxDelta = 0;
+    for (let oi = 0; oi < order.length; oi++) {
+      const i = order[oi];
+      let acc = 0;
+      for (let p = S[i], end = S[i + 1]; p < end; p++) acc += K[p] * w[F[p]];
+      const old = w[i];
+      let v = old + OM[i] * (acc / D[i] - old);
+      if (v < lo[i]) v = lo[i];
+      if (v > hi[i]) v = hi[i];
+      const d = Math.abs(v - old);
+      if (d > maxDelta) maxDelta = d;
+      w[i] = v;
+    }
+    iterations = it + 1;
+    if (maxDelta < tolerance) break;
+  }
+  return { w, iterations, work: iterations * degree };
+}
+
+// ---------- locations ----------
+function roomIndexOf(inp, p) {
+  let best = -1, bestArea = Infinity;
+  inp.rooms.forEach((r, k) => { if (G.inside(p, r.polygon)) { const a = G.area(r.polygon); if (a < bestArea) { best = k; bestArea = a; } } });
+  return best;
+}
+function roomSide(inp, w, along) {
+  const p = w.point(along);
+  const a = roomIndexOf(inp, add(p, mul(w.normal, 0.15))) >= 0;
+  const b = roomIndexOf(inp, sub(p, mul(w.normal, 0.15))) >= 0;
+  if (a && !b) return 'a';
+  if (b && !a) return 'b';
+  return null;
+}
+function locCell(loc, g) {
+  if (loc.surface === 'floor') {
+    const c = g.nearestFloorCell(loc.pos, 0.5, loc.room >= 0 ? loc.room : null);
+    return c !== null ? c : g.nearestFloorCell(loc.pos, 0.5);
+  }
+  return g.wallCell(loc.wall, loc.side || 'cavity', loc.along, loc.height);
+}
+function locDistance(loc, c) {
+  if (loc.surface === 'floor') {
+    if (c.surface !== 'floor' || (loc.room >= 0 && c.room !== loc.room)) return null;
+    return len(sub(c.pos, loc.pos));
+  }
+  if (c.surface !== loc.surface || c.wall !== loc.wall || c.side !== loc.side) return null;
+  const da = c.along - loc.along, dz = c.z - loc.height;
+  return Math.sqrt(da * da + dz * dz);
+}
+function readingLocation(inp, r) {
+  const mat = r.material.toLowerCase();
+  const onFloor = mat === 'floor' || mat.startsWith('floor');
+  const wi = r.wallId ? inp.walls.findIndex(w => w.id === r.wallId) : -1;
+  if (!onFloor && wi >= 0) {
+    const w = inp.walls[wi];
+    const along = clamp(w.along(r.pos), 0, w.length);
+    let side = r.side;
+    if (!side && r.cam) { const o = w.offset(r.cam); if (Math.abs(o) > 0.02) side = o > 0 ? 'a' : 'b'; }
+    if (!side) side = roomSide(inp, w, along) || 'a';
+    const height = r.height !== null ? r.height : (mat.includes('skirting') ? 0.05 : 0.3);
+    const surface = side === 'cavity' ? 'cavity' : 'face';
+    const probe = add(w.point(along), mul(w.normal, sideSign(side) * 0.15));
+    return { surface, wall: wi, side, along, height, pos: w.point(along), room: surface === 'face' ? roomIndexOf(inp, probe) : -1 };
+  }
+  return { surface: 'floor', wall: -1, side: null, along: 0, height: 0, pos: r.pos, room: roomIndexOf(inp, r.pos) };
+}
+const faceSide = s => s === 'cavity' ? null : s;
+function sourceLocation(inp, s, profile) {
+  let placement = profile.placement;
+  if (s.onFloor) placement = 'floor';
+  // A leak in or on a wall usually wets both sides of it, so a wall leak goes into the cavity and the readings on
+  // each side decide how much that side got. A face side only holds when the scoper set it in the source sheet, or
+  // for water that runs down one face (roof, window). A side saved with the mark says where it was seen from.
+  const wallMounted = !!s.wallId && !s.onFloor && (s.height === null || s.height > 0.08);
+  if (wallMounted && placement === 'floor' && s.type === 'unknown') placement = 'cavity';
+  if (s.side === 'cavity') placement = 'cavity';
+  else if (s.side && (s.sideFixed || placement === 'face')) placement = 'face';
+  const wi = s.wallId ? inp.walls.findIndex(w => w.id === s.wallId) : -1;
+  if (wi >= 0 && placement !== 'floor') {
+    const w = inp.walls[wi];
+    const along = clamp(w.along(s.pos), 0, w.length);
+    const height = Math.min(s.height !== null ? s.height : (placement === 'face' ? 1.0 : 0.9), inp.options.maxWallHeight - 0.05);
+    if (placement === 'cavity') return { surface: 'cavity', wall: wi, side: 'cavity', along, height, pos: w.point(along), room: -1 };
+    const side = faceSide(s.side) || roomSide(inp, w, along) || 'a';
+    return { surface: 'face', wall: wi, side, along, height, pos: w.point(along), room: -1 };
+  }
+  let p = s.pos;
+  if (wi >= 0) {
+    const w = inp.walls[wi];
+    const along = clamp(w.along(s.pos), 0, w.length);
+    const side = faceSide(s.side) || roomSide(inp, w, along) || 'a';
+    p = add(w.point(along), mul(w.normal, sideSign(side) * 0.2));
+  }
+  return { surface: 'floor', wall: -1, side: null, along: 0, height: 0, pos: p, room: roomIndexOf(inp, p) };
+}
+function resolveSources(inp) {
+  return inp.sources.map(s0 => {
+    const s = Object.assign({}, s0);
+    for (const t of inp.tweaks) {
+      if (t.kind !== 'source' || t.sourceId !== s.id) continue;
+      if (t.intensity !== null) { s.intensity = t.intensity; s.intensityFixed = true; }
+      if (t.sourceType && SOURCE_TYPES.includes(t.sourceType)) s.type = t.sourceType;
+      if (t.placement) {
+        const p = t.placement.toLowerCase();
+        if (p === 'floor') { s.onFloor = true; s.side = null; }
+        else if (p === 'a' || p === 'b' || p === 'cavity') { s.side = p; s.onFloor = false; s.sideFixed = true; }
+      }
+    }
+    const prof = PROFILES[s.type];
+    return { source: s, profile: prof, loc: sourceLocation(inp, s, prof), litres: prof.litres * s.intensity };
+  });
+}
+
+// ---------- constraints ----------
+function interpolate(points, x) {
+  if (!points.length) return 0;
+  const first = points[0], last = points[points.length - 1];
+  if (x <= first[0]) return first[1];
+  if (x >= last[0]) return last[1];
+  for (let i = 1; i < points.length; i++) if (x <= points[i][0]) {
+    const a = points[i - 1], b = points[i];
+    const t = b[0] - a[0] > 1e-9 ? (x - a[0]) / (b[0] - a[0]) : 0;
+    return a[1] + (b[1] - a[1]) * t;
+  }
+  return last[1];
+}
+function scoperLocation(inp, t, p) {
+  const surface = t.surface ? t.surface : (!t.wallId ? 'floor' : (t.side === 'cavity' ? 'cavity' : 'face'));
+  if (surface === 'floor') return { surface: 'floor', wall: -1, side: null, along: 0, height: 0, pos: p, room: roomIndexOf(inp, p) };
+  const wi = t.wallId ? inp.walls.findIndex(w => w.id === t.wallId) : -1;
+  if (wi < 0) return null;
+  const w = inp.walls[wi];
+  const side = surface === 'cavity' ? 'cavity' : (t.side || 'a');
+  return { surface, wall: wi, side, along: p[0], height: p[1], pos: w.point(p[0]), room: -1 };
+}
+function constraints(inp, scale) {
+  const out = [];
+  const wd = DAMP, ww = WET;
+  const C = (loc, lo, hi, target, o) => Object.assign({ loc, lo, hi, target, tol: 0.06, weight: 1, origin: null, region: { kind: 'point' }, useInFit: true }, o);
+  inp.readings.forEach((r, i) => {
+    const loc = readingLocation(inp, r);
+    // The model covers the bottom maxWallHeight of a wall. A reading above it is shown on the
+    // plan and the elevation but is not put into the model (it would land on the top row).
+    if (loc.surface !== 'floor' && loc.height > inp.options.maxWallHeight + 0.05) return;
+    if (r.kind === 'reading') {
+      if (r.value === null) return;
+      const w = scale.wetness(r.value);
+      const st = scale.stateOfValue(r.value);
+      if (st === 'wet') out.push(C(loc, Math.max(ww, w - 0.05), Math.min(1, w + 0.05), w, { origin: { reading: i } }));
+      else if (st === 'damp') out.push(C(loc, Math.max(wd, w - 0.05), Math.min(ww - 0.005, w + 0.05), w, { origin: { reading: i } }));
+      else out.push(C(loc, 0, wd - 0.03, null, { origin: { reading: i } }));
+    } else {
+      if (loc.surface === 'floor') return;
+      out.push(C(loc, wd, wd + 0.1, wd + 0.03, { tol: 0.03, weight: 2, origin: { boundary: i } }));
+      const below = Object.assign({}, loc, { height: loc.height - 0.12 });
+      if (below.height >= 0.05) out.push(C(below, wd + 0.02, 1, null, { weight: 1, origin: { boundary: i } }));
+      const above = Object.assign({}, loc, { height: loc.height + 0.15 });
+      if (above.height < inp.options.maxWallHeight) out.push(C(above, 0, wd - 0.03, null, { weight: 1, origin: { boundary: i } }));
+    }
+  });
+  inp.tweaks.forEach((t, ti) => {
+    if (t.kind === 'brush') {
+      if (!t.state) return;
+      const [lo, hi] = t.state === 'wet' ? [0.55, 1] : t.state === 'damp' ? [0.22, 0.38] : [0, 0.05];
+      for (const p of t.points) {
+        const loc = scoperLocation(inp, t, p);
+        if (!loc) continue;
+        out.push(C(loc, lo, hi, null, { weight: 3, origin: { scoper: ti }, region: { kind: 'disc', r: Math.max(0.05, t.radius) } }));
+      }
+    } else if (t.kind === 'tideLine') {
+      const wi = t.wallId ? inp.walls.findIndex(w => w.id === t.wallId) : -1;
+      if (wi < 0 || !t.points.length) return;
+      const side = t.side || 'a';
+      const ps = t.points.slice().sort((a, b) => a[0] - b[0]);
+      const maxH = inp.options.maxWallHeight;
+      let s = ps[0][0];
+      const end = ps[ps.length - 1][0];
+      do {
+        const hl = interpolate(ps, s);
+        const base = { surface: side === 'cavity' ? 'cavity' : 'face', wall: wi, side, along: s, height: 0, pos: inp.walls[wi].point(s), room: -1 };
+        let z = 0.05, first = true;
+        while (z < hl - 0.08) {
+          out.push(C(Object.assign({}, base, { height: z }), wd + 0.02, 1, null, { weight: 2, origin: { scoper: ti }, region: { kind: 'disc', r: 0.12 },
+            useInFit: first || z + 0.2 >= hl - 0.08 }));
+          first = false; z += 0.2;
+        }
+        z = hl + 0.1; first = true;
+        while (z < maxH) {
+          out.push(C(Object.assign({}, base, { height: z }), 0, wd - 0.02, null, { weight: 2, origin: { scoper: ti }, region: { kind: 'disc', r: 0.12 }, useInFit: first }));
+          first = false; z += 0.2;
+        }
+        s += 0.2;
+      } while (s <= end + 1e-9);
+    } else if (t.kind === 'floorOutline') {
+      if (t.points.length < 3) return;
+      const poly = t.points;
+      const c = mul(poly.reduce((a, p) => add(a, p), [0, 0]), 1 / poly.length);
+      const fl = p => ({ surface: 'floor', wall: -1, side: null, along: 0, height: 0, pos: p, room: -1 });
+      out.push(C(fl(c), wd + 0.02, 1, null, { weight: 2, origin: { scoper: ti }, region: { kind: 'inside', poly }, useInFit: false }));
+      out.push(C(fl(c), 0, wd - 0.02, null, { weight: 2, origin: { scoper: ti }, region: { kind: 'band', poly, width: 0.4 }, useInFit: false }));
+      const ccw = G.signedArea(poly) > 0;
+      for (let k = 0; k < poly.length; k++) {
+        const a = poly[k], b = poly[(k + 1) % poly.length];
+        const m = mul(add(a, b), 0.5), d = sub(b, a), l = len(d);
+        if (l <= 0.05) continue;
+        let inward = mul([-d[1], d[0]], 1 / l);
+        if (!ccw) inward = mul(inward, -1);
+        const pin = add(m, mul(inward, 0.15)), pout = sub(m, mul(inward, 0.15));
+        out.push(C(Object.assign(fl(pin), { room: roomIndexOf(inp, pin) }), wd + 0.02, 1, null, { weight: 2, origin: { scoper: ti } }));
+        out.push(C(Object.assign(fl(pout), { room: roomIndexOf(inp, pout) }), 0, wd - 0.02, null, { weight: 2, origin: { scoper: ti } }));
+      }
+    }
+  });
+  for (const c of out) c.isScoper = !!(c.origin && 'scoper' in c.origin);
+  return out;
+}
+function violation(c, w) {
+  if (c.target !== null) return Math.max(0, Math.abs(w - c.target) - c.tol);
+  return Math.max(0, c.lo - w) + Math.max(0, w - c.hi);
+}
+
+// ---------- evaluation ----------
+function pins(g, startCells, volumes, extra) {
+  const pin = new Float64Array(g.count).fill(-1);
+  startCells.forEach((c, k) => {
+    if (c === null || c === undefined) return;
+    for (const [cell, wet] of flood(g, c, volumes[k])) if (wet > pin[cell]) pin[cell] = wet;
+  });
+  for (const [c, litres] of extra || []) for (const [cell, wet] of flood(g, c, litres)) if (wet > pin[cell]) pin[cell] = wet;
+  return pin;
+}
+function evaluate(P, params, volumes, prior, warm, iterations, extra) {
+  const g = P.grid;
+  const k = conductance(g, params, P.hours);
+  const pin = pins(g, P.startCells, volumes, extra);
+  const seeds = [];
+  for (let i = 0; i < g.count; i++) if (pin[i] >= 0) seeds.push(i);
+  const lo = new Float64Array(g.count), hi = new Float64Array(g.count).fill(1);
+  const act = activeCells(g, seeds, P.reach);
+  const r = sor(g, k, pin, lo, hi, warm, act, iterations, 5e-4);
+  let misfit = 0;
+  P.constraints.forEach((c, i) => {
+    if (!c.useInFit) return;
+    const cell = P.constraintCells[i];
+    if (cell === null) return;
+    const v = violation(c, r.w[cell]);
+    misfit += c.weight * v * v;
+  });
+  return { w: r.w, objective: misfit + prior, misfit, iterations: r.iterations, work: r.work };
+}
+
+// ---------- run (MoistModel.run) ----------
+function run(inp) {
+  const t0 = Date.now();
+  const opt = inp.options;
+  const refs = inp.readings.filter(r => r.reference && r.kind === 'reading' && r.value !== null).map(r => r.value);
+  const scale = makeScale(inp.thresholds, refs);
+  const sources = resolveSources(inp);
+  const cons = constraints(inp, scale);
+  const hours = opt.hoursSinceEvent != null ? opt.hoursSinceEvent : (sources.length ? Math.max(...sources.map(s => s.profile.hours)) : 72);
+
+  const names = [], theta = [], theta0 = [], sigma = [], lower = [], upper = [];
+  for (const s of sources) {
+    if (s.source.intensityFixed || !s.loc) continue;
+    const l = Math.log(Math.max(1e-3, s.litres));
+    names.push('vol:' + s.source.id); theta.push(l); theta0.push(l); sigma.push(1.5); lower.push(l - Math.log(10)); upper.push(l + Math.log(10));
+  }
+  const onFloor = cons.some(c => c.useInFit && c.loc.surface === 'floor');
+  const onWall = cons.some(c => c.useInFit && c.loc.surface !== 'floor');
+  for (const n of ['floor', 'rise', 'lining']) {
+    if (!(n === 'floor' ? onFloor || onWall : onWall)) continue;
+    names.push(n); theta.push(0); theta0.push(0); sigma.push(n === 'lining' ? 0.8 : 0.5);
+    lower.push(Math.log(0.4)); upper.push(Math.log(2.5));
+  }
+  const decode = th => {
+    const p = { floorSpread: 1, rise: 1, lining: 1, volumes: {} };
+    const vols = sources.map(s => s.litres);
+    names.forEach((n, i) => {
+      if (n.startsWith('vol:')) { const k = sources.findIndex(s => s.source.id === n.slice(4)); if (k >= 0) vols[k] = Math.exp(th[i]); }
+      else if (n === 'floor') p.floorSpread = Math.exp(th[i]);
+      else if (n === 'rise') p.rise = Math.exp(th[i]);
+      else if (n === 'lining') p.lining = Math.exp(th[i]);
+    });
+    sources.forEach((s, k) => { p.volumes[s.source.id] = vols[k]; });
+    return [p, vols];
+  };
+  const prior = th => { let s = 0; for (let i = 0; i < th.length; i++) { const d = (th[i] - theta0[i]) / sigma[i]; s += d * d; } return 0.005 * s; };
+
+  const gC = new Grid(inp, Math.max(opt.fitCellSize, opt.cellSize));
+  const PC = { grid: gC, sources, startCells: sources.map(s => s.loc ? locCell(s.loc, gC) : null),
+    constraintCells: cons.map(c => locCell(c.loc, gC)), constraints: cons, hours, reach: opt.reach };
+  let [params, vols] = decode(theta);
+  let best = evaluate(PC, params, vols, prior(theta), null, opt.fitIterations * 2);
+  const before = best.objective;
+  let evals = 1, work = best.work;
+  let th = theta.slice();
+  const fitWanted = opt.fit && sources.length > 0 && cons.some(c => c.useInFit);
+  if (fitWanted && best.misfit > 1e-4) {
+    const steps = [0.8, 0.4, 0.2];
+    outer: for (let si = 0; si < steps.length; si++) {
+      const step = steps[si];
+      for (let pass = 0; pass < (si < 2 ? 2 : 1); pass++) {
+        let improved = false;
+        for (let k = 0; k < th.length; k++) {
+          for (const dir of [1, -1]) {
+            const t = th.slice();
+            t[k] = Math.min(Math.max(th[k] + dir * step, lower[k]), upper[k]);
+            if (t[k] === th[k]) continue;
+            const [p, v] = decode(t);
+            const e = evaluate(PC, p, v, prior(t), best.w, opt.fitIterations);
+            evals++; work += e.work;
+            if (e.objective < best.objective - 1e-7) { th = t; best = e; improved = true; break; }
+          }
+        }
+        if (!improved || best.misfit < 1e-4) break;
+      }
+      if (best.misfit < 1e-4) break outer;
+    }
+    [params, vols] = decode(th);
+  }
+  const atBounds = names.filter((n, i) => th[i] <= lower[i] + 1e-9 || th[i] >= upper[i] - 1e-9);
+
+  const checks = [], unexplained = [];
+  cons.forEach((c, ci) => {
+    if (!c.origin || !('reading' in c.origin)) return;
+    const r = inp.readings[c.origin.reading];
+    if (r.value === null) return;
+    const cell = PC.constraintCells[ci];
+    const w = cell !== null ? best.w[cell] : 0;
+    const st = scale.stateOfValue(r.value), wm = scale.wetness(r.value);
+    const ok = st === 'dry' ? w < DAMP + 0.02 : st === 'damp' ? w >= DAMP - 0.08 : (w >= WET - 0.1 || w >= wm - 0.15);
+    checks.push({ readingId: r.id, n: r.n, measured: st, measuredWetness: wm, physics: w, explained: ok });
+    if (!ok && st !== 'dry') unexplained.push(ci);
+  });
+  const hints = secondSources(inp, PC, best, params, vols, unexplained, sources);
+  const aboveBand = inp.readings.filter(r => { const l = readingLocation(inp, r); return l.surface !== 'floor' && l.height > opt.maxWallHeight + 0.05; }).map(r => r.id);
+
+  const g = opt.fitCellSize > opt.cellSize + 1e-9 ? new Grid(inp, opt.cellSize) : gC;
+  const kF = conductance(g, params, hours);
+  const startF = sources.map(s => s.loc ? locCell(s.loc, g) : null);
+  const pin = pins(g, startF, vols);
+  const lo = new Float64Array(g.count), hi = new Float64Array(g.count).fill(1);
+  const prov = new Array(g.count).fill('estimated');
+  const seeds = [];
+  for (let i = 0; i < g.count; i++) if (pin[i] >= 0) seeds.push(i);
+  const readingCells = [];
+  // Readings are not pinned in the physics solve (a pinned wet cell would act as a little source of its own and
+  // leave a blob round the pin); the physics is fitted, then warped to agree with them, then each reading's own
+  // spot is set to what it read.
+  const rLo = new Float64Array(g.count), rHi = new Float64Array(g.count).fill(1);
+  cons.forEach((c, ci) => {
+    if (c.isScoper) return;
+    const cell = locCell(c.loc, g);
+    if (cell === null) return;
+    rLo[cell] = Math.max(rLo[cell], c.lo);
+    rHi[cell] = Math.max(rLo[cell], Math.min(rHi[cell], c.hi));
+    readingCells.push([ci, cell]);
+    seeds.push(cell);
+  });
+  const scoperCells = applyScoper(g, cons, lo, hi, prov);
+  seeds.push(...scoperCells);
+  let initial = new Float64Array(g.count);
+  if (g !== gC) { for (let i = 0; i < g.count; i++) { const c = gC.cellMatching(g.cells[i]); if (c !== null) initial[i] = best.w[c]; } }
+  else initial = best.w;
+  const act = activeCells(g, seeds, opt.reach);
+  const solved = sor(g, kF, pin, lo, hi, initial, act, opt.maxIterations, 5e-4);
+  const w = solved.w;
+  // Readings correct the physics around them, not just at them: each reading's residual (what the physics
+  // got wrong there) is spread over the same surface, fading with distance (docs/MOISTURE.md, "Readings
+  // correct their surroundings"). A dry reading in the middle of a room dries the room around it; a wet one
+  // far from the source wets its neighbourhood. The surface is walked through its own links, so a
+  // correction never crosses a wall.
+  if (opt.residualLength > 0) correctResiduals(g, cons, readingCells, w, lo, hi, opt.residualLength, initial);
+  if (opt.warpLength > 0) warpFloor(g, inp, cons, readingCells, startF, w, lo, hi, opt.warpLength);
+  for (const [, cell] of readingCells) { lo[cell] = Math.max(lo[cell], rLo[cell]); hi[cell] = Math.max(lo[cell], Math.min(hi[cell], rHi[cell])); }
+  for (const i of scoperCells) { /* the scoper's marks win over readings */ }
+  const R = Math.max(0.05, opt.readingRadius);
+  for (const [ci] of readingCells) {
+    const c = cons[ci];
+    // floors: the warp has already shaped the floor round a reading, so only its own spot is pulled in
+    const radius = 'boundary' in c.origin ? Math.min(R, 0.2) : c.loc.surface === 'floor' && opt.warpLength > 0 ? Math.min(R, opt.floorReadingRadius) : R;
+    for (let i = 0; i < g.count; i++) {
+      const d = locDistance(c.loc, g.cells[i]);
+      if (d === null || d > radius) continue;
+      const x = d / radius;
+      const f = 1 - x * x * (3 - 2 * x);
+      const target = Math.min(Math.max(w[i], c.lo), c.hi);
+      w[i] += f * (target - w[i]);
+      if (prov[i] !== 'scoper') prov[i] = 'measured';
+    }
+  }
+  for (const [, cell] of readingCells) {
+    w[cell] = Math.min(Math.max(w[cell], lo[cell]), hi[cell]);
+    if (prov[cell] !== 'scoper') prov[cell] = 'measured';
+  }
+  for (const i of scoperCells) w[i] = Math.min(Math.max(w[i], lo[i]), hi[i]);
+
+  return { input: inp, grid: g, wetness: w, provenance: prov, scale, params, hours, sources,
+    fit: { fitted: fitWanted, objectiveBefore: before, objective: best.objective, evaluations: evals, checks, atBounds },
+    hints, secondSourceLikely: hints.some(h => !h.nearSource), aboveBand, constraints: cons, iterations: solved.iterations,
+    work: work + solved.work, ms: Date.now() - t0 };
+}
+
+/** Readings reshape the spread instead of sitting on it as blobs (docs/MOISTURE.md, "Readings reshape the
+ *  spread"). The physics gives, for every floor cell, how far the water had to travel to get there (D: the path
+ *  from the source through the wall, under the skirting, across the floor and through doorways) and a profile
+ *  P(D): how wet the floor is that far from the source. Each reading near the floor (floor readings, wall
+ *  readings in the bottom 0.35 m) says how far the water really got in its direction: a wet reading where the
+ *  physics is dry stretches the spread out to it, a dry reading where the physics is wet pulls it back. The
+ *  stretch s blends between readings over the floor (fading over `L` metres, walked through the floor so it
+ *  never crosses a wall) and the floor takes P(D / s), keeping the physics' own texture (coverings, doorways).
+ *  So a wet reading wets the way from the source to it, and the floor beyond a dry reading is dry. */
+function warpFloor(g, inp, cons, readingCells, starts, w, lo, hi, L) {
+  const n = g.count, D = new Float64Array(n).fill(Infinity);
+  const P3 = i => { const c = g.cells[i]; return [c.pos[0], c.pos[1], c.surface === 'floor' ? 0 : c.z]; };
+  const heap = new Heap();
+  for (const s of starts) if (s !== null && s !== undefined) { D[s] = 0; heap.push(0, s); }
+  if (!heap.items.length) return;
+  for (let it = heap.pop(); it; it = heap.pop()) {
+    const [d, i] = it;
+    if (d > D[i] + 1e-12) continue;
+    const pi = P3(i);
+    for (let q = g.inStart[i]; q < g.inStart[i + 1]; q++) {
+      const j = g.inFrom[q], pj = P3(j);
+      const nd = d + Math.hypot(pi[0] - pj[0], pi[1] - pj[1], pi[2] - pj[2]);
+      if (nd < D[j] - 1e-12) { D[j] = nd; heap.push(nd, j); }
+    }
+  }
+  // the physics' profile with distance on the floor, never rising further out
+  const bin = 0.1, nb = 120, sum = new Float64Array(nb), cnt = new Float64Array(nb);
+  for (let i = 0; i < n; i++) {
+    if (g.cells[i].surface !== 'floor' || !isFinite(D[i])) continue;
+    const b = Math.min(nb - 1, Math.floor(D[i] / bin)); sum[b] += w[i]; cnt[b]++;
+  }
+  const prof = new Float64Array(nb);
+  let last = 1;
+  let maxB = 0; for (let b = 0; b < nb; b++) if (cnt[b]) maxB = b;
+  for (let b = 0; b < nb; b++) { const v = b > maxB ? 0 : cnt[b] ? sum[b] / cnt[b] : last; last = Math.min(last, v); prof[b] = last; }
+  const P = d => { const x = d / bin - 0.5; if (x <= 0) return prof[0]; const b = Math.floor(x); if (b >= nb - 1) return prof[nb - 1]; return prof[b] + (prof[b + 1] - prof[b]) * (x - b); };
+  const Pinv_ = v => {          // the distance where the profile falls to v
+    if (v >= prof[0]) return 0.05;
+    for (let b = 0; b < nb - 1; b++) if (prof[b + 1] <= v) { const t = (prof[b] - v) / Math.max(1e-9, prof[b] - prof[b + 1]); return (b + 0.5 + t) * bin; }
+    return null;               // never that dry within reach: the physics' wet edge
+  };
+  // the physics' wet edge: how far from the source the floor stays at least damp
+  const edgeP = (() => { for (let b = 0; b < nb; b++) if (prof[b] < DAMP) return Math.max(0.1, b * bin); return (maxB + 1) * bin; })();
+  // readings near the floor: their floor cell, and where they say the wet edge is in their direction
+  const pts = [];
+  for (const [ci, cell] of readingCells) {
+    const c = cons[ci];
+    if (!c.origin || !('reading' in c.origin)) continue;
+    let fc = null;
+    const cc = g.cells[cell];
+    if (cc.surface === 'floor') fc = cell;
+    else if (cc.surface === 'face' && cc.z <= 0.35) {
+      const wl = inp.walls[cc.wall];
+      fc = g.nearestFloorCell(add(cc.pos, mul(wl.normal, sideSign(cc.side) * (0.5 * g.h + 0.06))), 0.3);
+    }
+    if (fc === null || !isFinite(D[fc]) || D[fc] < 0.05) continue;
+    const v = c.target !== null ? Math.min(Math.max(c.target, c.lo), c.hi) : 0;
+    const Di = D[fc];
+    let sI = 1;
+    if (v < DAMP) { if (Di * 0.9 < edgeP) sI = Di * 0.9 / edgeP; }          // dry: the water stopped short of it
+    else { const want = Di + (v >= WET ? 0.6 : 0.25); if (want > edgeP) sI = want / edgeP; }   // wet: it got at least this far
+    pts.push({ fc, logS: Math.log(Math.min(5, Math.max(0.1, sI))) });
+  }
+  if (!pts.length) return;
+  // blend the stretch round the source by direction, fading with distance over the floor from the reading
+  const src = starts.find(x => x !== null && x !== undefined);
+  const o = g.cells[src].pos;
+  const ang = q => Math.atan2(q[1] - o[1], q[0] - o[0]);
+  const sumK = new Float64Array(n), sumKS = new Float64Array(n);
+  const cut = 3 * L;
+  pts.forEach(pt => {
+    const a0 = ang(g.cells[pt.fc].pos), dist = new Float64Array(n).fill(Infinity), hp = new Heap();
+    dist[pt.fc] = 0; hp.push(0, pt.fc);
+    for (let it = hp.pop(); it; it = hp.pop()) {
+      const [d, i] = it;
+      if (d > dist[i] + 1e-12) continue;
+      let da = Math.abs(ang(g.cells[i].pos) - a0); if (da > Math.PI) da = 2 * Math.PI - da;
+      const near = len(sub(g.cells[i].pos, o)) < 0.6 ? 0 : da;      // right by the source every direction is the same
+      const kk = Math.exp(-(near / 0.6) * (near / 0.6)) * Math.exp(-(d / (2 * L)) * (d / (2 * L)));
+      sumK[i] += kk; sumKS[i] += kk * pt.logS;
+      for (let q = g.inStart[i]; q < g.inStart[i + 1]; q++) {
+        const j = g.inFrom[q];
+        if (g.cells[j].surface !== 'floor') continue;
+        const nd = d + len(sub(g.cells[j].pos, g.cells[i].pos));
+        if (nd > cut || nd >= dist[j] - 1e-12) continue;
+        dist[j] = nd; hp.push(nd, j);
+      }
+    }
+  });
+  const prior = 0.15;
+  for (let i = 0; i < n; i++) {
+    if (g.cells[i].surface !== 'floor' || !(sumK[i] > 1e-6) || !isFinite(D[i])) continue;
+    const sX = Math.exp(sumKS[i] / (sumK[i] + prior));
+    const here = P(D[i]), there = P(D[i] / sX);
+    const v = here > 0.03 ? w[i] * there / here : there;
+    w[i] = Math.min(Math.max(Math.min(1, v), lo[i]), hi[i]);
+    if (globalThis.__dbgWarp) globalThis.__dbgWarp(i, D[i], sX, here, there, w[i]);
+  }
+  if (globalThis.__dbgWarp) globalThis.__dbgWarp(-1, maxB, pts.map(p => Math.exp(p.logS)), prof.slice(0, 50).join(','));
+}
+/** Floor readings take over the floor around them: each floor cell blends the readings' values (Gaussian
+ *  weights, length L, walked through the floor's own links so nothing crosses a wall) with the physics, the
+ *  readings' share being their coverage 1 - prod(1 - g_k). Next to a reading the reading rules; half a metre
+ *  away it still dominates; two metres away the physics is left as it was. Wall faces keep their physics
+ *  (capillary rise makes them steep up the wall) and the local pull below. */
+function correctResiduals(g, cons, readingCells, w, lo, hi, L, free) {
+  const n = g.count;
+  const sumG = new Float64Array(n), sumGV = new Float64Array(n), miss = new Float64Array(n).fill(1);
+  const cut = 2.5 * L;
+  const seen = new Int32Array(n).fill(-1);
+  const phys = Float64Array.from(w);
+  readingCells.forEach(([ci, cell], k) => {
+    const c = cons[ci];
+    if (!c.origin || !('reading' in c.origin) || g.cells[cell].surface !== 'floor') return;
+    // what the physics alone says here: the solve pinned the reading's own cell, so ask the unpinned fit
+    const here = Math.max(phys[cell], free ? free[cell] : 0);
+    const v = c.target !== null ? Math.min(Math.max(c.target, c.lo), c.hi) : Math.min(Math.max(here, c.lo), c.hi);
+    const p0 = g.cells[cell].pos;
+    const queue = [cell];
+    seen[cell] = k;
+    for (let head = 0; head < queue.length; head++) {
+      const i = queue[head], p = g.cells[i].pos;
+      const d = Math.hypot(p[0] - p0[0], p[1] - p0[1]);
+      const gk = Math.exp(-(d / L) * (d / L));
+      // a reading drier than the model scales the model down around it (so the floor beyond it dries too);
+      // a reading wetter than the model pulls towards its own value
+      const vi = here > v && here > 1e-6 ? phys[i] * (v / here) : v;
+      sumG[i] += gk; sumGV[i] += gk * vi; miss[i] *= 1 - gk;
+      for (let q = g.inStart[i]; q < g.inStart[i + 1]; q++) {
+        const j = g.inFrom[q];
+        if (seen[j] === k || g.cells[j].surface !== 'floor') continue;
+        const pj = g.cells[j].pos;
+        if (Math.hypot(pj[0] - p0[0], pj[1] - p0[1]) > cut) continue;
+        seen[j] = k; queue.push(j);
+      }
+    }
+  });
+  for (let i = 0; i < n; i++) {
+    if (!(sumG[i] > 1e-6)) continue;
+    const a = 1 - miss[i];
+    w[i] = Math.min(Math.max(a * (sumGV[i] / sumG[i]) + (1 - a) * phys[i], lo[i]), hi[i]);
+  }
+}
+function applyScoper(g, cons, lo, hi, prov) {
+  const touched = new Uint8Array(g.count);
+  for (const c of cons) {
+    if (!c.isScoper) continue;
+    let cells = [];
+    const R = c.region;
+    if (R.kind === 'point') { const i = locCell(c.loc, g); if (i !== null) cells = [i]; }
+    else if (R.kind === 'disc') {
+      for (let i = 0; i < g.count; i++) { const d = locDistance(c.loc, g.cells[i]); if (d !== null && d <= R.r) cells.push(i); }
+      if (!cells.length) { const i = locCell(c.loc, g); if (i !== null) cells = [i]; }
+    } else if (R.kind === 'inside') {
+      for (let i = 0; i < g.count; i++) if (g.cells[i].surface === 'floor' && G.inside(g.cells[i].pos, R.poly)) cells.push(i);
+    } else if (R.kind === 'band') {
+      for (let i = 0; i < g.count; i++) if (g.cells[i].surface === 'floor' && !G.inside(g.cells[i].pos, R.poly) &&
+        G.distanceToPolygonEdge(g.cells[i].pos, R.poly) <= R.width) cells.push(i);
+    }
+    for (const i of cells) { lo[i] = c.lo; hi[i] = c.hi; prov[i] = 'scoper'; touched[i] = 1; }
+  }
+  const out = [];
+  for (let i = 0; i < g.count; i++) if (touched[i]) out.push(i);
+  return out;
+}
+
+/** True when `loc` is within 1 m of a marked source on the same wall (either face or inside it), or on the same floor. */
+function nearMarkedSource(loc, sources) {
+  return sources.some(s => {
+    const l = s.loc;
+    if (!l) return false;
+    if (loc.wall >= 0 && l.wall === loc.wall) return Math.hypot(l.along - loc.along, l.height - loc.height) <= 1.0;
+    return len(sub(l.pos, loc.pos)) <= 1.0;
+  });
+}
+function secondSources(inp, P, best, params, volumes, unexplained, sources) {
+  if (!unexplained.length) return [];
+  const val = c => ('reading' in c.origin) ? (inp.readings[c.origin.reading].value || 0) : 0;
+  const sorted = unexplained.slice().sort((a, b) => { const va = val(P.constraints[a]), vb = val(P.constraints[b]); return va !== vb ? vb - va : a - b; });
+  const clusters = [];
+  for (const ci of sorted) {
+    const p = P.constraints[ci].loc.pos;
+    const k = clusters.findIndex(cl => len(sub(P.constraints[cl[0]].loc.pos, p)) <= 1.5);
+    if (k >= 0) clusters[k].push(ci); else clusters.push([ci]);
+  }
+  const hints = [];
+  const base = best.misfit;
+  for (const cluster of clusters.slice(0, 3)) {
+    const seed = P.constraints[cluster[0]].loc;
+    const loc = Object.assign({}, seed);
+    if (seed.surface === 'face') { loc.surface = 'cavity'; loc.side = 'cavity'; loc.height = Math.min(seed.height + 0.3, inp.options.maxWallHeight - 0.05); }
+    let improvement = 0;
+    const cell = locCell(loc, P.grid);
+    if (cell !== null && base > 1e-9) {
+      let bestMisfit = base;
+      for (const litres of [0.5, 2.0, 8.0, 32.0]) {
+        const e = evaluate(P, params, volumes, 0, best.w, inp.options.fitIterations, [[cell, litres]]);
+        bestMisfit = Math.min(bestMisfit, e.misfit);
+      }
+      improvement = clamp((base - bestMisfit) / base, 0, 1);
+    }
+    const ids = [], names = [];
+    for (const ci of cluster) {
+      const o = P.constraints[ci].origin;
+      if ('reading' in o) { const r = inp.readings[o.reading]; ids.push(r.id); names.push(r.n !== null ? String(r.n) : r.id); }
+    }
+    const ri = seed.room;
+    const roomName = ri >= 0 ? (inp.rooms[ri].name || inp.rooms[ri].id) : null;
+    let where = roomName ? 'in the ' + roomName : 'nearby';
+    let wallId = null, along = null, height = null;
+    if (seed.wall >= 0) {
+      const w = inp.walls[seed.wall];
+      wallId = w.id; along = loc.along; height = loc.height;
+      // name the wall by the rooms either side of it, as the scoper sees it
+      const nm = k => k >= 0 ? (inp.rooms[k].name || inp.rooms[k].id) : null;
+      const ra = nm(roomIndexOf(inp, add(w.point(loc.along), mul(w.normal, 0.15)))), rb = nm(roomIndexOf(inp, sub(w.point(loc.along), mul(w.normal, 0.15))));
+      const wallName = ra && rb && ra !== rb ? `the wall between ${ra} and ${rb}` : `the ${ra || rb || roomName || ''} wall`.replace('the  wall', 'the wall');
+      where = (loc.surface === 'cavity' ? 'inside ' : 'on ') + wallName + ', low down, about ' + loc.along.toFixed(1) + ' m along it (marked on the drawing)';
+    }
+    const subject = names.length === 1 ? 'Reading ' + names[0] + ' is' : 'Readings ' + names.slice().sort((a, b) => (+a || 0) - (+b || 0)).join(', ') + ' are';
+    const nearSource = !!sources && nearMarkedSource(seed, sources);
+    const msg = !inp.sources.length
+      ? 'No water source is marked, but ' + subject.toLowerCase() + ' wet. A source is likely ' + where + '.'
+      : nearSource
+        ? subject + ' wetter than the model expects this close to the marked source. The leak probably wet the lining directly, or it is bigger than usual. The readings are used as measured.'
+        : subject + ' wetter than the marked source' + (inp.sources.length === 1 ? '' : 's') + ' can explain. A second source is likely ' + where + '. Check plumbing, seals and anything above this spot.';
+    hints.push({ readingIds: ids, surface: loc.surface, roomId: ri >= 0 ? inp.rooms[ri].id : null, wallId, side: loc.side, pos: loc.pos, along, height, improvement, nearSource, message: msg });
+  }
+  return hints;
+}
+
+// ---------- report (MoistureShapes.report) ----------
+function split() { return { measured: 0, estimated: 0, scoper: 0 }; }
+const splitAdd = (s, p, x) => { s[p] += x; };
+const splitSum = (a, b) => ({ measured: a.measured + b.measured, estimated: a.estimated + b.estimated, scoper: a.scoper + b.scoper });
+const splitRound = s => { const o = { measured: r2(s.measured), estimated: r2(s.estimated), scoper: r2(s.scoper) }; o.total = r2(o.measured + o.estimated + o.scoper); return o; };
+function cutHeightMm(tide) { const need = (tide + 0.3) * 1000; for (const c of [600, 900, 1200]) if (c >= need - 1e-6) return c; return 1200; }
+function typicalTop(tops) { if (!tops.length) return 0; const s = tops.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.round((s.length - 1) * 0.8))]; }
+function runsOf(flags) {
+  const out = []; let start = -1;
+  flags.forEach((f, i) => { if (f && start < 0) start = i; if (!f && start >= 0) { out.push([start, i - 1]); start = -1; } });
+  if (start >= 0) out.push([start, flags.length - 1]);
+  return out;
+}
+function contours(v, nx, ny, iso) {
+  if (!nx || !ny) return [];
+  const W = nx + 2, H = ny + 2;
+  const val = (i, j) => { const x = i - 1, y = j - 1; return x >= 0 && y >= 0 && x < nx && y < ny ? v[y * nx + x] : 0; };
+  const centre = (i, j) => [i - 0.5, j - 0.5];
+  const point = key => {
+    const k = Math.floor(key / 2), i = k % W, j = Math.floor(k / W);
+    const [i2, j2] = key % 2 === 0 ? [i + 1, j] : [i, j + 1];
+    const a = val(i, j), b = val(i2, j2);
+    const t = Math.abs(b - a) > 1e-12 ? clamp((iso - a) / (b - a), 0, 1) : 0.5;
+    const c0 = centre(i, j), c1 = centre(i2, j2);
+    return add(c0, mul(sub(c1, c0), t));
+  };
+  const segs = [];
+  for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
+    const a = val(i, j) >= iso, b = val(i + 1, j) >= iso, c = val(i + 1, j + 1) >= iso, d = val(i, j + 1) >= iso;
+    const top = 2 * (j * W + i), bottom = 2 * ((j + 1) * W + i), left = 2 * (j * W + i) + 1, right = 2 * (j * W + i + 1) + 1;
+    const k = (a ? 1 : 0) | (b ? 2 : 0) | (c ? 4 : 0) | (d ? 8 : 0);
+    if (k === 0 || k === 15) continue;
+    if (k === 5 || k === 10) {
+      const mid = (val(i, j) + val(i + 1, j) + val(i + 1, j + 1) + val(i, j + 1)) / 4 >= iso;
+      if ((k === 5) === mid) segs.push([top, right], [bottom, left]); else segs.push([top, left], [right, bottom]);
+      continue;
+    }
+    const e = [];
+    if (a !== b) e.push(top);
+    if (b !== c) e.push(right);
+    if (c !== d) e.push(bottom);
+    if (d !== a) e.push(left);
+    if (e.length === 2) segs.push([e[0], e[1]]);
+  }
+  const byKey = new Map();
+  segs.forEach((s, i) => { for (const key of s) { if (!byKey.has(key)) byKey.set(key, []); byKey.get(key).push(i); } });
+  const used = new Uint8Array(segs.length);
+  const loops = [];
+  for (let s0 = 0; s0 < segs.length; s0++) {
+    if (used[s0]) continue;
+    used[s0] = 1;
+    const keys = [segs[s0][0]];
+    let cur = segs[s0][1], guard = 0;
+    while (cur !== keys[0] && guard < segs.length + 2) {
+      guard++;
+      keys.push(cur);
+      const next = (byKey.get(cur) || []).find(x => !used[x]);
+      if (next === undefined) break;
+      used[next] = 1;
+      cur = segs[next][0] === cur ? segs[next][1] : segs[next][0];
+    }
+    if (keys.length >= 3) loops.push(keys.map(point));
+  }
+  return loops;
+}
+function smooth(loop) {
+  if (loop.length < 3) return loop;
+  const out = [];
+  for (let i = 0; i < loop.length; i++) { const a = loop[i], b = loop[(i + 1) % loop.length]; out.push(add(mul(a, 0.75), mul(b, 0.25)), add(mul(a, 0.25), mul(b, 0.75))); }
+  return out;
+}
+function tidy(loop, tol = 0.03) {
+  const out = [];
+  for (const p of loop) if (!out.length || len(sub(p, out[out.length - 1])) >= tol) out.push([r3(p[0]), r3(p[1])]);
+  return out;
+}
+
+function evidenceOf(res, match) {
+  const locs = [], explained = [];
+  for (const c of res.constraints) {
+    if (c.isScoper || !match(c.loc)) continue;
+    locs.push(c.loc);
+    if ('reading' in c.origin) {
+      const ch = res.fit.checks.find(x => x.readingId === res.input.readings[c.origin.reading].id);
+      if (ch) explained.push(ch.explained);
+    }
+  }
+  return { locs, explained };
+}
+function confidence(res, cells, locs, explained, reachFactor = 1) {
+  if (!cells.length) return { score: 1, level: 'high', readings: locs.length, nearestReading: null, agreement: null };
+  const g = res.grid;
+  let cover = 0, dsum = 0, dn = 0;
+  for (const i of cells) {
+    if (res.provenance[i] === 'scoper') { cover += 1; continue; }
+    let d = Infinity;
+    for (const l of locs) {
+      const x = locDistance(l, g.cells[i]);
+      if (x !== null) d = Math.min(d, x);
+      else if (g.cells[i].surface === 'cavity' && l.wall === g.cells[i].wall && l.surface === 'face') {
+        const da = l.along - g.cells[i].along, dz = l.height - g.cells[i].z;
+        d = Math.min(d, Math.sqrt(da * da + dz * dz) + 0.3);
+      }
+    }
+    if (isFinite(d)) { cover += Math.exp(-d / 1.0) * reachFactor; dsum += d; dn++; }
+  }
+  const coverage = cover / cells.length;
+  const agreement = explained.length ? explained.filter(Boolean).length / explained.length : null;
+  let score = 0.6 * coverage + 0.4 * (agreement === null ? 0.5 : agreement);
+  if (!locs.length && !cells.some(i => res.provenance[i] === 'scoper')) score = Math.min(score, 0.3);
+  score = r2(clamp(score, 0, 1));
+  return { score, level: score >= 0.66 ? 'high' : score >= 0.4 ? 'medium' : 'low', readings: locs.length,
+    nearestReading: dn > 0 ? r2(dsum / dn) : null, agreement: agreement === null ? null : r2(agreement) };
+}
+
+function report(res) {
+  const g = res.grid, inp = res.input, w = res.wetness, prov = res.provenance;
+  const wd = DAMP;
+  const faces = [], cavities = [], suggestions = [];
+  let lining = split(), skirting = split(), cavityLength = 0;
+  const roomId = i => i >= 0 && i < inp.rooms.length ? inp.rooms[i].id : null;
+  for (const L of g.walls) {
+    const wall = inp.walls[L.wall], setup = g.setups[L.wall];
+    ['a', 'b'].forEach((side, k) => {
+      const firstSuggestion = suggestions.length;
+      const wetCells = [];
+      const area = split(), soaked = split(), skirt = split();
+      const tops = new Array(L.cols).fill(null);
+      let any = false, maxH = 0, reachesTop = false;
+      for (let c = 0; c < L.cols; c++) {
+        let top = null;
+        for (let r = 0; r < L.rows; r++) {
+          const i = L.cell(side, c, r);
+          if (i < 0) continue;
+          any = true;
+          const x = w[i];
+          if (x < wd) continue;
+          wetCells.push(i);
+          splitAdd(area, prov[i], g.cells[i].area);
+          if (x >= WET) splitAdd(soaked, prov[i], g.cells[i].area);
+          if (r === 0) splitAdd(skirt, prov[i], L.colWidth);
+          const up = L.cell(side, c, r + 1);
+          let z;
+          if (up >= 0) { const y = w[up]; z = g.cells[i].z + (y < wd && x - y > 1e-9 ? g.h * (x - wd) / (x - y) : g.h * 0.5); }
+          else { z = (r + 1) * g.h; if (r === L.rows - 1) reachesTop = true; }
+          z = Math.min(z, L.rows * g.h);
+          top = Math.max(top === null ? 0 : top, z);
+        }
+        tops[c] = top;
+        if (top !== null) maxH = Math.max(maxH, top);
+      }
+      if (!any) return;
+      const segments = [];
+      for (const [a, b] of runsOf(tops.map(t => t !== null))) {
+        const seg = [[r3(a * L.colWidth), r3(tops[a])]];
+        for (let c = a; c <= b; c++) seg.push([r3((c + 0.5) * L.colWidth), r3(tops[c])]);
+        seg.push([r3((b + 1) * L.colWidth), r3(tops[b])]);
+        segments.push(seg);
+        const runTops = []; for (let c = a; c <= b; c++) runTops.push(tops[c]);
+        const tide = typicalTop(runTops);
+        const peak = Math.max(...runTops);
+        const peakAt = (a + runTops.indexOf(peak) + 0.5) * L.colWidth;
+        const from = Math.max(0, a * L.colWidth - 0.3), to = Math.min(wall.length, (b + 1) * L.colWidth + 0.3);
+        if (setup.lining(side).name === 'tiled') {
+          suggestions.push({ kind: 'inspectCavity', wallId: wall.id, side, roomId: roomId(L.faceRoom[k][a]), from: r2(from), to: r2(to), length: r2(to - from),
+            note: 'Tiled face: confirm behind the tiles (inspection hole or the other side) before removing tiles.' });
+        } else {
+          const cut = cutHeightMm(tide);
+          let note = tide + 0.3 > 1.2 + 1e-9 ? 'Moisture reaches the top of the modelled band: measure higher before setting the cut.'
+            : 'Tide line ' + Math.round(tide * 1000) + ' mm + 300 mm, rounded up.';
+          if (peak > cut / 1000 - 0.15) note += ' Damp locally up to ' + Math.round(peak * 1000) + ' mm about ' + peakAt.toFixed(1) + ' m along: check there before cutting.';
+          suggestions.push({ kind: 'stripLining', wallId: wall.id, side, roomId: roomId(L.faceRoom[k][a]), from: r2(from), to: r2(to), cutHeightMm: cut,
+            area: r2((to - from) * cut / 1000), length: r2(to - from), note });
+        }
+      }
+      const base = [];
+      for (let c = 0; c < L.cols; c++) { const i = L.cell(side, c, 0); base.push(i >= 0 && w[i] >= wd); }
+      for (const [a, b] of runsOf(base)) {
+        const from = a * L.colWidth, to = (b + 1) * L.colWidth;
+        suggestions.push({ kind: 'removeSkirting', wallId: wall.id, side, roomId: roomId(L.faceRoom[k][a]), from: r2(from), to: r2(to), length: r2(to - from) });
+      }
+      const ev = evidenceOf(res, l => l.surface === 'face' && l.wall === L.wall && l.side === side);
+      const roomIdx = L.faceRoom[k].find(x => x >= 0);
+      const conf = confidence(res, wetCells, ev.locs, ev.explained);
+      for (let s = firstSuggestion; s < suggestions.length; s++) suggestions[s].confidence = conf;
+      faces.push({ wallId: wall.id, side, roomId: roomId(roomIdx === undefined ? -1 : roomIdx), lining: setup.lining(side).name, length: r3(wall.length),
+        wetArea: splitRound(area), soakedArea: splitRound(soaked), skirting: splitRound(skirt), tideLine: segments, maxHeight: r3(maxH),
+        reachesModelTop: reachesTop, confidence: conf });
+      lining = splitSum(lining, area);
+      skirting = splitSum(skirting, skirt);
+    });
+    const colWet = [], cavCells = [];
+    let maxH = 0;
+    for (let c = 0; c < L.cols; c++) {
+      let wet = false;
+      for (let r = 0; r < L.rows; r++) {
+        const i = L.cell('cavity', c, r);
+        if (i < 0 || w[i] < wd) continue;
+        wet = true; cavCells.push(i); maxH = Math.max(maxH, (r + 1) * g.h);
+      }
+      colWet.push(wet);
+    }
+    const runs = runsOf(colWet);
+    if (runs.length) {
+      const rs = runs.map(([a, b]) => [r2(a * L.colWidth), r2((b + 1) * L.colWidth)]);
+      const lenSum = rs.reduce((s, r) => s + (r[1] - r[0]), 0);
+      cavityLength += lenSum;
+      const ev = evidenceOf(res, l => l.wall === L.wall && l.surface !== 'floor');
+      const conf = confidence(res, cavCells, ev.locs, ev.explained, 0.6);
+      cavities.push({ wallId: wall.id, runs: rs, wetLength: r2(lenSum), maxHeight: r2(maxH), confidence: conf });
+      if (!suggestions.some(s => s.wallId === wall.id && s.kind === 'stripLining')) {
+        for (const r of rs) suggestions.push({ kind: 'inspectCavity', wallId: wall.id, side: 'cavity', from: r[0], to: r[1], length: r2(r[1] - r[0]),
+          note: 'Estimated wet inside the wall: check with an inspection hole or readings on both faces.', confidence: conf });
+      }
+    }
+  }
+  const floors = [];
+  let floorTotal = split();
+  const byCov = {};
+  inp.rooms.forEach((room, ri) => {
+    const vals = new Float64Array(g.nx * g.ny);
+    const wetCells = [];
+    const area = split(), soaked = split();
+    const cov = {};
+    for (let i = 0; i < g.count; i++) {
+      const c = g.cells[i];
+      if (c.surface !== 'floor' || c.room !== ri) continue;
+      vals[c.row * g.nx + c.col] = w[i];
+      if (w[i] < wd) continue;
+      wetCells.push(i);
+      splitAdd(area, prov[i], c.area);
+      if (w[i] >= WET) splitAdd(soaked, prov[i], c.area);
+      const k = c.covering || 'other';
+      cov[k] = cov[k] || split();
+      splitAdd(cov[k], prov[i], c.area);
+    }
+    if (!wetCells.length) return;
+    const loops = contours(vals, g.nx, g.ny, wd).map(loop => tidy(smooth(loop.map(p => add(g.origin, mul(p, g.h)))))).filter(l => l.length >= 3);
+    const covs = COVERINGS.filter(c => cov[c]).map(c => ({ covering: c, area: splitRound(cov[c]) }));
+    for (const c of COVERINGS) if (cov[c]) byCov[c] = splitSum(byCov[c] || split(), cov[c]);
+    floorTotal = splitSum(floorTotal, area);
+    const ev = evidenceOf(res, l => l.surface === 'floor' && l.room === ri);
+    const conf = confidence(res, wetCells, ev.locs, ev.explained);
+    floors.push({ roomId: room.id, name: room.name, polygons: loops, wetArea: splitRound(area), soakedArea: splitRound(soaked), byCovering: covs, confidence: conf });
+    for (const ca of covs) if (ca.covering === 'carpet') suggestions.push({ kind: 'liftFlooring', roomId: room.id, covering: 'carpet', polygons: loops,
+      area: ca.area.total, note: 'Lift carpet and underlay over the wet area to dry the floor beneath.', confidence: conf });
+  });
+  const totals = { wallLining: splitRound(lining), floor: splitRound(floorTotal),
+    floorByCovering: COVERINGS.filter(c => byCov[c]).map(c => ({ covering: c, area: splitRound(byCov[c]) })),
+    skirting: splitRound(skirting), cavityLength: r2(cavityLength) };
+  return { faces, cavities, floors, totals, suggestions };
+}
+
+// ---------- helpers for drawing ----------
+/** The floor as a raster: wetness and provenance per grid square (-1 = not floor). */
+/** How far the water travelled to reach each cell (metres, walking the model's own links from the source cells:
+ *  down the cavity, under the skirting, across the floor, through doorways). Infinity where it cannot reach.
+ *  Used to draw the spread falling away from the source. Cached on the result. */
+function travelDistance(res) {
+  if (res._travel) return res._travel;
+  const g = res.grid, n = g.count, D = new Float64Array(n).fill(Infinity);
+  const P3 = i => { const c = g.cells[i]; return [c.pos[0], c.pos[1], c.surface === 'floor' ? 0 : c.z]; };
+  const heap = new Heap();
+  for (const s of res.sources || []) {
+    const i = s.loc ? locCell(s.loc, g) : null;
+    if (i !== null && i !== undefined) { D[i] = 0; heap.push(0, i); }
+  }
+  for (let it = heap.pop(); it; it = heap.pop()) {
+    const [d, i] = it;
+    if (d > D[i] + 1e-12) continue;
+    const pi = P3(i);
+    for (let q = g.inStart[i]; q < g.inStart[i + 1]; q++) {
+      const j = g.inFrom[q], pj = P3(j);
+      const nd = d + Math.hypot(pi[0] - pj[0], pi[1] - pj[1], pi[2] - pj[2]);
+      if (nd < D[j] - 1e-12) { D[j] = nd; heap.push(nd, j); }
+    }
+  }
+  return (res._travel = D);
+}
+function floorField(res) {
+  const g = res.grid;
+  const n = g.nx * g.ny;
+  const wet = new Float64Array(n).fill(-1);
+  const prov = new Array(n).fill(null);
+  const room = new Int32Array(n).fill(-1), travel = new Float64Array(n).fill(Infinity), T = travelDistance(res);
+  for (let i = 0; i < g.count; i++) {
+    const c = g.cells[i];
+    if (c.surface !== 'floor') continue;
+    const k = c.row * g.nx + c.col;
+    wet[k] = res.wetness[i]; prov[k] = res.provenance[i]; room[k] = c.room; travel[k] = T[i];
+  }
+  return { origin: g.origin, h: g.h, nx: g.nx, ny: g.ny, wet, prov, room, travel };
+}
+/** "Measure here next": the one spot where a reading would teach the map the most. Among the cells the map
+ *  only estimates (no reading near, not set by the scoper) and that it thinks are at least half-way to damp, the
+ *  one furthest from any reading, favouring the damp edge (where a reading decides how far the water went).
+ *  Floors and the bottom 0.6 m of wall faces only, where a meter is used. Null when every likely-wet area already
+ *  has a reading within 0.8 m. */
+function nextReading(res) {
+  const g = res.grid, w = res.wetness, prov = res.provenance, inp = res.input;
+  // Points are taken on the side of the wall they are on, and a different room counts as further away: the other
+  // side of a wall is a different place to measure, even though it is only a wall's thickness away.
+  const sidePt = (pos, z, wall, side) => {
+    if (wall >= 0 && (side === 'a' || side === 'b')) { const q = add(pos, mul(inp.walls[wall].normal, sideSign(side) * 0.3)); return [q[0], q[1], z]; }
+    return [pos[0], pos[1], z];
+  };
+  const roomOf = (pos, wall, side) => wall >= 0 && (side === 'a' || side === 'b') ? roomIndexOf(inp, add(pos, mul(inp.walls[wall].normal, sideSign(side) * 0.15))) : roomIndexOf(inp, pos);
+  const known = [], measuredFaces = new Set();
+  for (const c of res.constraints) {
+    if (c.isScoper) continue;
+    const l = c.loc, wall = l.surface === 'floor' ? -1 : l.wall, side = l.surface === 'face' ? l.side : null;
+    known.push({ p: sidePt(l.pos, l.surface === 'floor' ? 0 : l.height, wall, side), room: l.surface === 'cavity' ? -2 : roomOf(l.pos, wall, side) });
+    if (l.surface === 'face') measuredFaces.add(l.wall + ':' + l.side);
+  }
+  const srcWalls = new Set((res.sources || []).filter(s => s.loc && s.loc.surface !== 'floor').map(s => s.loc.wall));
+  const at = i => { const c = g.cells[i]; return sidePt(c.pos, c.surface === 'floor' ? 0 : c.z, c.surface === 'face' ? c.wall : -1, c.surface === 'face' ? c.side : null); };
+  const kp = known;
+  // floor cells by grid position, to keep the suggestion off the skirting (at least 0.25 m into the room)
+  const fl = new Map();
+  for (let i = 0; i < g.count; i++) { const c = g.cells[i]; if (c.surface === 'floor') fl.set(c.row * g.nx + c.col, c.room); }
+  const m = Math.max(1, Math.round(0.25 / g.h));
+  const clear = c => [[m, 0], [-m, 0], [0, m], [0, -m], [m, m], [-m, -m], [m, -m], [-m, m]].every(([dx, dy]) => fl.get((c.row + dy) * g.nx + c.col + dx) === c.room && c.col + dx >= 0 && c.col + dx < g.nx);
+  let best = null;
+  for (let i = 0; i < g.count; i++) {
+    const c = g.cells[i];
+    if (prov[i] !== 'estimated' || w[i] < DAMP * 0.5) continue;
+    if (c.surface === 'cavity' || (c.surface === 'face' && c.z > 0.6)) continue;
+    if (c.surface === 'floor' && !clear(c)) continue;
+    const p = at(i), room = c.surface === 'floor' ? c.room : roomOf(c.pos, c.wall, c.side);
+    let d = 3;
+    for (const k of kp) { const q = k.p; d = Math.min(d, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) + (k.room !== room && k.room >= 0 && room >= 0 ? 1 : 0)); }
+    if (d < 0.8) continue;
+    const edge = w[i] < WET ? 1 : 0.75;
+    // the unmeasured side of the wall the leak is in: the model sends water both ways, only a reading says how much
+    const otherSide = c.surface === 'face' && srcWalls.has(c.wall) && !measuredFaces.has(c.wall + ':' + c.side) && c.z <= 0.35;
+    const score = d * edge - (c.surface === 'face' ? 0.05 : 0) + (otherSide ? 1.5 : 0);   // a tie goes to the floor (quicker to meter)
+    if (!best || score > best.score + 1e-9) best = { i, d, score, otherSide };
+  }
+  if (!best) return null;
+  const c = g.cells[best.i];
+  const wall = c.wall >= 0 ? inp.walls[c.wall] : null;
+  const roomIdx = c.surface === 'face' ? roomOf(c.pos, c.wall, c.side) : c.room;
+  const room = roomIdx >= 0 && roomIdx < inp.rooms.length ? inp.rooms[roomIdx] : null;
+  const far = best.d >= 3 ? 'no reading within 3 m' : 'the nearest reading is ' + best.d.toFixed(1) + ' m away';
+  const what = w[best.i] >= WET ? 'it is probably wet' : w[best.i] >= DAMP ? 'it is probably damp' : 'this is about where the damp stops';
+  const where = c.surface === 'floor' ? 'Take a floor reading here' : 'Take a wall reading here, about ' + Math.round(c.z * 100) * 10 + ' mm up';
+  return { surface: c.surface, pos: [r3(c.pos[0]), r3(c.pos[1])], height: c.surface === 'floor' ? 0 : r3(c.z),
+    wallId: wall ? wall.id : null, side: c.surface === 'face' ? c.side : null, along: c.surface === 'face' ? r3(c.along) : null,
+    roomId: room ? room.id : null, distance: r2(Math.min(best.d, 3)), wetness: r3(w[best.i]),
+    otherSide: !!best.otherSide,
+    message: best.otherSide
+      ? where + ', on ' + (room && room.name ? 'the ' + room.name + ' side' : 'the other side') + ' of the wall the leak is in: the model sends the water both ways, but there is no reading on this side yet, so how much came through here is a guess.'
+      : where + ': the map thinks ' + what + ', but ' + far + ', so this part is a guess.' };
+}
+/** The model's story of where the water went, in a few plain lines, rebuilt from the result each time a reading
+ *  is added or changed: where the leak is and which way it went, then each room it reached (how much floor, how far
+ *  from the leak, how high up the walls, and what the readings there say), then where to measure next. It says
+ *  the same as the map, in words; it never claims more than the readings show. */
+function story(res) {
+  const inp = res.input, g = res.grid, w = res.wetness, D = travelDistance(res), lines = [];
+  const name = k => k >= 0 && inp.rooms[k] && inp.rooms[k].name ? inp.rooms[k].name : 'the room next door';
+  const sideRoom = (wall, side, along) => roomIndexOf(inp, add(inp.walls[wall].point(along), mul(inp.walls[wall].normal, sideSign(side) * 0.15)));
+  for (const s of res.sources || []) {
+    if (!s.loc) continue;
+    const l = s.loc, label = s.source.label || 'Leak';
+    if (l.surface === 'floor') { lines.push(`${label}: on the floor of ${name(l.room)}. The model spreads it across the floor and stops it at walls and raised thresholds.`); continue; }
+    const ra = sideRoom(l.wall, 'a', l.along), rb = sideRoom(l.wall, 'b', l.along), mm = Math.round(l.height * 100) * 10;
+    const between = ra >= 0 && rb >= 0 && ra !== rb ? `the wall between ${name(ra)} and ${name(rb)}` : `a wall of ${name(ra >= 0 ? ra : rb)}`;
+    if (l.surface === 'cavity') lines.push(`${label}: inside ${between}, about ${mm} mm up. The model runs it down inside the wall and out under the skirting on both sides; the readings on each side decide how much that side got.`);
+    else lines.push(`${label}: on the ${name(l.side === 'a' ? ra : rb)} side of ${between}, about ${mm} mm up, running down that face.`);
+  }
+  // per room: floor and wall faces
+  const rooms = inp.rooms.map(() => ({ cells: 0, reach: 0, wallTop: 0, wet: 0, dry: 0, n: 0 }));
+  for (let i = 0; i < g.count; i++) {
+    const c = g.cells[i];
+    if (w[i] < DAMP) continue;
+    if (c.surface === 'floor' && c.room >= 0) { const r = rooms[c.room]; r.cells++; if (isFinite(D[i])) r.reach = Math.max(r.reach, D[i]); }
+    else if (c.surface === 'face') { const k = sideRoom(c.wall, c.side, c.along); if (k >= 0) rooms[k].wallTop = Math.max(rooms[k].wallTop, c.z + g.h / 2); }
+  }
+  for (const c of res.constraints) {
+    if (c.isScoper || !c.origin || !('reading' in c.origin)) continue;
+    const l = c.loc, k = l.surface === 'floor' ? l.room : l.surface === 'face' ? sideRoom(l.wall, l.side, l.along) : -1;
+    if (k < 0) continue;
+    rooms[k].n++; if (c.lo >= DAMP) rooms[k].wet++; else if (c.hi < DAMP) rooms[k].dry++;
+  }
+  rooms.forEach((r, k) => {
+    const area = r.cells * g.h * g.h;
+    if (area < 0.1 && r.wallTop < 0.1 && !r.dry) return;
+    const bits = [];
+    if (area >= 0.1) bits.push(`wet floor about ${area.toFixed(1)} m², reaching about ${(Math.round(r.reach * 10) / 10).toFixed(1)} m from the leak`);
+    else bits.push('the floor stays dry');
+    if (r.wallTop >= 0.1) bits.push(`walls damp up to about ${Math.round(r.wallTop * 10) * 100} mm`);
+    const rd = r.n ? `${r.n} reading${r.n === 1 ? '' : 's'} here (${[r.wet ? r.wet + ' damp or wet' : '', r.dry ? r.dry + ' dry' : '', r.n - r.wet - r.dry ? (r.n - r.wet - r.dry) + ' borderline' : ''].filter(Boolean).join(', ')})` : 'no readings here yet, so this is the model\'s guess';
+    lines.push(`${name(k)}: ${bits.join('; ')}. ${rd[0].toUpperCase() + rd.slice(1)}.`);
+  });
+  const nx = nextReading(res);
+  if (nx) lines.push('Next: ' + nx.message);
+  return lines;
+}
+/** Every wall face as a field (columns along the wall from end a, rows up from the floor), for drawing on elevations
+ *  and in 3D: { wallId, side, cols, rows, colWidth, h, wet, prov }. Index k = row * cols + col; -1 where no cell. */
+function faceFields(res) {
+  const g = res.grid, out = [], T = travelDistance(res);
+  for (const L of g.walls) {
+    const wall = res.input.walls[L.wall];
+    for (const side of ['a', 'b']) {
+      const n = L.cols * L.rows, wet = new Float64Array(n).fill(-1), prov = new Array(n).fill(null), travel = new Float64Array(n).fill(Infinity);
+      let any = false;
+      for (let c = 0; c < L.cols; c++) for (let r = 0; r < L.rows; r++) {
+        const i = L.cell(side, c, r);
+        if (i < 0) continue;
+        any = true; wet[r * L.cols + c] = res.wetness[i]; prov[r * L.cols + c] = res.provenance[i]; travel[r * L.cols + c] = T[i];
+      }
+      if (any) out.push({ wallId: wall.id, side, cols: L.cols, rows: L.rows, colWidth: L.colWidth, h: g.h, wet, prov, travel });
+    }
+  }
+  return out;
+}
+/** Per wall face, per column: the wetness at the base row and its provenance (for a strip along the wall). */
+function wallBase(res) {
+  const g = res.grid, out = [];
+  for (const L of g.walls) {
+    const wall = res.input.walls[L.wall];
+    for (const side of ['a', 'b']) {
+      const cols = [];
+      for (let c = 0; c < L.cols; c++) {
+        const i = L.cell(side, c, 0);
+        if (i < 0) { cols.push(null); continue; }
+        let top = 0;
+        for (let r = 0; r < L.rows; r++) { const j = L.cell(side, c, r); if (j >= 0 && res.wetness[j] >= DAMP) top = (r + 1) * g.h; }
+        cols.push({ along: (c + 0.5) * L.colWidth, w: res.wetness[i], prov: res.provenance[i], top });
+      }
+      out.push({ wallId: wall.id, side, colWidth: L.colWidth, cols });
+    }
+  }
+  return out;
+}
+
+const api = { version: '1.0', DAMP, WET, input, run, report, floorField, faceFields, travelDistance, story, nextReading, wallBase, makeScale, stateOf, parseCovering, inferSourceType,
+  contours, smooth, tidy, interpolate, flood, Grid, G, intensityName, PROFILES };
+if (typeof module === 'object' && module.exports) module.exports = api;
+if (root) root.SecureScanMoisture = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
 <script type="application/json" id="sample-plan">
 {"version":1,"id":"6f1c2a9e-3b7d-4e52-9a10-5d2c8e4b7f31","address":"30 Sample Cr, Testwood, WA","jobRef":"CLM-00-000001","createdAt":"2026-11-12T01:20:00Z","updatedAt":"2026-11-12T02:05:00Z","walls":[{"id":"w1","a":[0,0],"b":[3.45,0],"height":2.4},{"id":"w2","a":[3.45,0],"b":[3.45,2.52],"height":2.4},{"id":"w3","a":[3.45,2.52],"b":[3.45,3.98],"height":2.4},{"id":"w4","a":[3.45,3.98],"b":[1.75,3.98],"height":2.4},{"id":"w5","a":[1.75,3.98],"b":[0.3,3.98],"height":2.4},{"id":"w6","a":[0.3,3.98],"b":[0.3,2.52],"height":2.4},{"id":"w7","a":[0.3,2.52],"b":[3.45,2.52],"height":2.4},{"id":"w8","a":[-0.65,2.52],"b":[0.3,2.52],"height":2.4},{"id":"w9","a":[0,0],"b":[0,0.98],"height":2.4},{"id":"w10","a":[0,0.98],"b":[-0.65,0.98],"height":2.4},{"id":"w11","a":[-0.65,0.98],"b":[-0.65,2.52],"height":2.4},{"id":"w12","a":[-0.65,2.52],"b":[-0.65,7.36],"height":2.4},{"id":"w13","a":[-0.65,7.36],"b":[0.45,7.36],"height":2.4},{"id":"w14","a":[0.45,7.36],"b":[0.45,5.0],"height":2.4},{"id":"w15","a":[0.45,5.0],"b":[1.75,5.0],"height":2.4},{"id":"w16","a":[1.75,5.0],"b":[1.75,3.98],"height":2.4}],"openings":[{"id":"o1","type":"door","wallId":"w8","a":[-0.55,2.52],"b":[0.21,2.52],"height":2.04,"sill":0},{"id":"o2","type":"door","wallId":"w5","a":[1.57,3.98],"b":[0.75,3.98],"height":2.04,"sill":0},{"id":"o3","type":"window","wallId":"w2","a":[3.45,0.62],"b":[3.45,2.02],"height":1.2,"sill":0.9},{"id":"o4","type":"window","wallId":"w9","a":[0,0.12],"b":[0,0.86],"height":1.2,"sill":0.9},{"id":"o5","type":"door","wallId":"w3","a":[3.45,2.74],"b":[3.45,3.56],"height":2.04,"sill":0},{"id":"o6","type":"door","wallId":"w12","a":[-0.65,6.36],"b":[-0.65,7.18],"height":2.04,"sill":0},{"id":"o7","type":"opening","wallId":"w15","a":[0.62,5.0],"b":[1.38,5.0],"height":2.1,"sill":0}],"rooms":[{"id":"r1","name":"Bedroom","polygon":[[0,0],[3.45,0],[3.45,2.52],[-0.65,2.52],[-0.65,0.98],[0,0.98]]},{"id":"r2","name":"Laundry","polygon":[[0.3,2.52],[3.45,2.52],[3.45,3.98],[0.3,3.98]]},{"id":"r3","name":"Hallway","polygon":[[-0.65,2.52],[0.3,2.52],[0.3,3.98],[1.75,3.98],[1.75,5.0],[0.45,5.0],[0.45,7.36],[-0.65,7.36]]}],"objects":[{"id":"ob1","category":"bed","center":[2.56,1.12],"size":[1.55,2.05],"rotation":0},{"id":"ob2","category":"table","center":[0.95,0.38],"size":[1.3,0.56],"rotation":0},{"id":"ob3","category":"chair","center":[0.95,0.92],"size":[0.48,0.48],"rotation":0},{"id":"ob4","category":"storage","center":[-0.38,1.6],"size":[0.42,0.9],"rotation":0},{"id":"ob5","category":"sink","center":[1.62,2.88],"size":[0.9,0.55],"rotation":0},{"id":"ob6","category":"washerDryer","center":[2.78,2.9],"size":[0.62,0.6],"rotation":0},{"id":"ob7","category":"storage","center":[0.75,2.86],"size":[0.75,0.55],"rotation":0}],"markup":{"sources":[{"id":"s1","pos":[2.949,2.52],"label":"Burst washing machine hose","takenAt":"2026-11-12T01:30:05Z","height":0.35,"wallId":"w7","wallT":0.841,"source":"ar"}],"affected":[{"id":"a1","polygon":[[0.3,2.52],[3.45,2.52],[3.45,3.98],[1.6,3.98],[1.45,4.55],[0.45,4.9],[0.45,5.75],[-0.65,6.05],[-0.65,3.55],[0.3,3.3]],"label":""}],"removals":[{"id":"x1","wallId":"w7","t0":0.301587,"t1":1,"item":"plasterboard","heightMm":1200,"note":"Laundry side, cut above highest elevated reading","status":"done","doneVisit":"v2"},{"id":"x2","wallId":"w6","t0":0,"t1":1,"item":"skirting","heightMm":100,"note":"","status":"done","doneVisit":"v2"},{"id":"x3","item":"flooring","area":[[0.3,1.52],[3.45,1.52],[3.45,2.52],[0.3,2.52]],"floorType":"carpet","underlay":true,"status":"proposed","visit":"v1","note":"Carpet and underlay along the laundry wall"}],"readings":[{"id":"m1","n":1,"pos":[2.757,2.52],"value":14,"material":"skirting","note":"Skirting behind washer","photo":null,"takenAt":"2026-11-24T02:07:00Z","height":0.05,"wallId":"w7","wallT":0.78,"reference":false,"source":"ar","history":[{"visit":"v1","value":38.5,"takenAt":"2026-11-12T01:31:10Z","note":"Skirting behind washer"},{"visit":"v2","value":24,"takenAt":"2026-11-15T01:12:00Z"},{"visit":"v3","value":14,"takenAt":"2026-11-24T02:07:00Z"}]},{"id":"m2","n":2,"pos":[2.757,2.52],"value":12,"material":"wall","note":"","photo":null,"takenAt":"2026-11-24T02:09:00Z","height":0.3,"wallId":"w7","wallT":0.78,"reference":false,"source":"ar","history":[{"visit":"v1","value":29,"takenAt":"2026-11-12T01:31:52Z"},{"visit":"v2","value":18,"takenAt":"2026-11-15T01:14:00Z"},{"visit":"v3","value":12,"takenAt":"2026-11-24T02:09:00Z"}]},{"id":"m3","n":3,"pos":[2.757,2.52],"value":11.5,"material":"wall","note":"","photo":null,"takenAt":"2026-11-24T02:11:00Z","height":0.6,"wallId":"w7","wallT":0.78,"reference":false,"source":"ar","history":[{"visit":"v1","value":17.5,"takenAt":"2026-11-12T01:32:30Z"},{"visit":"v2","value":14,"takenAt":"2026-11-15T01:16:00Z"},{"visit":"v3","value":11.5,"takenAt":"2026-11-24T02:11:00Z"}]},{"id":"m4","n":4,"pos":[2.757,2.52],"value":10,"material":"wall","note":"","photo":null,"takenAt":"2026-11-24T02:13:00Z","height":1.2,"wallId":"w7","wallT":0.78,"reference":false,"source":"ar","history":[{"visit":"v1","value":11,"takenAt":"2026-11-12T01:33:05Z"},{"visit":"v2","value":10.5,"takenAt":"2026-11-15T01:18:00Z"},{"visit":"v3","value":10,"takenAt":"2026-11-24T02:13:00Z"}]},{"id":"m5","n":5,"pos":[0.3,3.25],"value":20.5,"material":"skirting","note":"","photo":null,"takenAt":"2026-11-24T02:15:00Z","height":0.05,"wallId":"w6","wallT":0.5,"reference":false,"source":"ar","history":[{"visit":"v1","value":24,"takenAt":"2026-11-12T01:35:40Z"},{"visit":"v2","value":21.5,"takenAt":"2026-11-15T01:20:00Z"},{"visit":"v3","value":20.5,"takenAt":"2026-11-24T02:15:00Z"}]},{"id":"m6","n":6,"pos":[-0.05,4.45],"value":13,"material":"floor","note":"Vinyl plank, hallway","photo":null,"takenAt":"2026-11-24T02:17:00Z","reference":false,"source":"manual","history":[{"visit":"v1","value":22,"takenAt":"2026-11-12T01:38:00Z","note":"Vinyl plank, hallway"},{"visit":"v2","value":16,"takenAt":"2026-11-15T01:22:00Z"},{"visit":"v3","value":13,"takenAt":"2026-11-24T02:17:00Z"}]},{"id":"m7","n":7,"pos":[-0.1,6.6],"value":12,"material":"floor","note":"Edge of spread","photo":null,"takenAt":"2026-11-24T02:19:00Z","reference":false,"source":"manual","history":[{"visit":"v1","value":16.5,"takenAt":"2026-11-12T01:39:15Z","note":"Edge of spread"},{"visit":"v2","value":13,"takenAt":"2026-11-15T01:24:00Z"},{"visit":"v3","value":12,"takenAt":"2026-11-24T02:19:00Z"}]},{"id":"m8","n":8,"pos":[-0.65,1.75],"value":9,"material":"wall","note":"Dry control, same plasterboard, bedroom","photo":null,"takenAt":"2026-11-24T02:21:00Z","height":0.3,"wallId":"w11","wallT":0.5,"reference":true,"source":"ar","history":[{"visit":"v1","value":9.5,"takenAt":"2026-11-12T01:42:00Z","note":"Dry control, same plasterboard, bedroom"},{"visit":"v2","value":9.5,"takenAt":"2026-11-15T01:26:00Z"},{"visit":"v3","value":9,"takenAt":"2026-11-24T02:21:00Z"}]},{"id":"b1","kind":"boundary","pos":[0.621,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-12T01:44:30Z","height":1.5,"wallId":"w1","wallT":0.18,"reference":false,"source":"ar"},{"id":"b2","kind":"boundary","pos":[1.311,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-12T01:45:30Z","height":1.3,"wallId":"w1","wallT":0.38,"reference":false,"source":"ar"},{"id":"b3","kind":"boundary","pos":[2.001,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-12T01:46:30Z","height":1.1,"wallId":"w1","wallT":0.58,"reference":false,"source":"ar"},{"id":"b4","kind":"boundary","pos":[2.691,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-12T01:47:30Z","height":0.9,"wallId":"w1","wallT":0.78,"reference":false,"source":"ar"},{"id":"p1","kind":"photo","n":1,"pos":[0.3,3.733],"value":null,"material":"wall","note":"Inspection opening — pipework in brickwork","photo":null,"takenAt":"2026-11-12T01:50:00Z","height":0.4,"wallId":"w6","wallT":0.1689,"reference":false,"source":"ar"},{"id":"p2","kind":"photo","n":2,"pos":[2.1,3.7],"value":null,"material":"floor","note":"Overview — laundry, washer pulled out","photo":null,"takenAt":"2026-11-12T01:52:00Z","reference":false,"source":"manual"},{"id":"b21","kind":"boundary","pos":[0.621,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-15T01:40:00Z","height":1.1,"wallId":"w1","wallT":0.18,"reference":false,"source":"manual","visit":"v2"},{"id":"b22","kind":"boundary","pos":[1.311,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-15T01:41:00Z","height":0.95,"wallId":"w1","wallT":0.38,"reference":false,"source":"manual","visit":"v2"},{"id":"b23","kind":"boundary","pos":[2.001,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-15T01:42:00Z","height":0.8,"wallId":"w1","wallT":0.58,"reference":false,"source":"manual","visit":"v2"},{"id":"b24","kind":"boundary","pos":[2.691,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-15T01:43:00Z","height":0.6,"wallId":"w1","wallT":0.78,"reference":false,"source":"manual","visit":"v2"},{"id":"b31","kind":"boundary","pos":[0.621,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-24T02:40:00Z","height":0.55,"wallId":"w1","wallT":0.18,"reference":false,"source":"manual","visit":"v3"},{"id":"b32","kind":"boundary","pos":[1.311,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-24T02:41:00Z","height":0.45,"wallId":"w1","wallT":0.38,"reference":false,"source":"manual","visit":"v3"},{"id":"b33","kind":"boundary","pos":[2.001,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-24T02:42:00Z","height":0.4,"wallId":"w1","wallT":0.58,"reference":false,"source":"manual","visit":"v3"},{"id":"b34","kind":"boundary","pos":[2.691,0],"value":null,"material":"wall","note":"","photo":null,"takenAt":"2026-11-24T02:43:00Z","height":0.3,"wallId":"w1","wallT":0.78,"reference":false,"source":"manual","visit":"v3"}],"thresholds":{"damp":15,"wet":20},"meter":"Ozito digital moisture meter","notes":[{"id":"n1","t":"2026-11-12T01:24:05Z","end":"2026-11-12T01:24:31Z","text":"Arrived on site. Owner says the washing machine hose let go overnight and the water ran through the laundry and out into the hallway.","source":"voice","audio":"audio/001.m4a","audioOffset":0,"edited":false},{"id":"n2","t":"2026-11-12T01:29:48Z","end":"2026-11-12T01:30:02Z","text":"Hose on the back of the washer has split at the crimp. That's our source, about 350 up on the laundry wall.","source":"voice","audio":"audio/001.m4a","audioOffset":343.1,"edited":false},{"id":"n3","t":"2026-11-12T01:33:20Z","end":"2026-11-12T01:33:41Z","text":"Behind the washer the skirting is 38 and a half, plasterboard 29 at 300 and 17 and a half at 600, back to 11 by 1200.","source":"voice","audio":"audio/001.m4a","audioOffset":555.0,"edited":false},{"id":"n4","t":"2026-11-12T01:36:05Z","end":"2026-11-12T01:36:16Z","text":"Laundry side wall next to the door is wet at the skirting, 24 percent.","source":"voice","audio":"audio/001.m4a","audioOffset":720.4,"edited":false},{"id":"n5","t":"2026-11-12T01:39:40Z","end":"2026-11-12T01:39:58Z","text":"Hallway vinyl is wet up to about here near the linen cupboard, that looks like the edge of the spread.","source":"voice","audio":"audio/001.m4a","audioOffset":935.2,"edited":false},{"id":"n6","t":"2026-11-12T01:42:20Z","end":"2026-11-12T01:42:33Z","text":"Dry control in the bedroom on the same plasterboard, nine and a half.","source":"voice","audio":"audio/001.m4a","audioOffset":1095.8,"edited":false},{"id":"n7","t":"2026-11-12T01:48:10Z","end":"2026-11-12T01:48:36Z","text":"Bedroom front wall, taped the moisture line. About 1500 at the left end coming down to around 900 towards the bed.","source":"voice","audio":"audio/001.m4a","audioOffset":1445.0,"edited":true},{"id":"n8","t":"2026-11-12T01:56:30Z","text":"Owner has photos of the burst hose on her phone, she will email them through.","source":"typed","edited":false},{"id":"n9","t":"2026-11-15T01:12:30Z","end":"2026-11-15T01:12:48Z","text":"Visit two. Laundry wall behind the washer is coming down nicely, 24 at the skirting now. Hallway floor 16.","source":"voice","audio":"audio/003.m4a","audioOffset":0,"edited":false,"visit":"v2"},{"id":"n10","t":"2026-11-15T01:20:05Z","end":"2026-11-15T01:20:20Z","text":"The skirting by the laundry door is still 21 and a half, barely moved. Moved an air mover onto that wall.","source":"voice","audio":"audio/003.m4a","audioOffset":455,"edited":false,"visit":"v2"},{"id":"n11","t":"2026-11-24T02:16:10Z","end":"2026-11-24T02:16:30Z","text":"Final visit. Everything at or under 15 except the skirting by the laundry door, still 20 and a half. Equipment out today.","source":"voice","audio":"audio/004.m4a","audioOffset":0,"edited":false,"visit":"v3"}],"visits":[{"id":"v1","n":1,"type":"initial","label":"Initial assessment","date":"2026-11-12","by":"Marnin"},{"id":"v2","n":2,"type":"monitoring","label":"Monitoring visit","date":"2026-11-15","by":"Marnin"},{"id":"v3","n":3,"type":"final","label":"Final inspection","date":"2026-11-24","by":"Marnin"}],"currentVisit":"v3","target":{"mode":"value","value":15},"equipment":[{"id":"e1","type":"dehumidifier","label":"DH-01","pos":[1.9,3.3],"placed":"v1","removed":"v3","placedAt":"2026-11-12T02:00:00Z","removedAt":"2026-11-24T02:30:00Z","note":"Refrigerant LGR"},{"id":"e2","type":"airMover","label":"AM-03","pos":[1.0,3.05],"placed":"v1","removed":"v3","placedAt":"2026-11-12T02:02:00Z","removedAt":"2026-11-24T02:30:00Z","note":"","dir":3.1416},{"id":"e3","type":"airMover","label":"AM-04","pos":[2.6,3.55],"placed":"v1","removed":"v3","placedAt":"2026-11-12T02:03:00Z","removedAt":"2026-11-24T02:31:00Z","note":"","dir":-1.5708},{"id":"e4","type":"airMover","label":"AM-07","pos":[-0.1,4.9],"placed":"v1","removed":"v2","placedAt":"2026-11-12T02:04:00Z","removedAt":"2026-11-15T01:50:00Z","note":"Hallway dry by visit 2"}],"scope":{"items":[{"id":"sc1","auto":"equipment:airMover","desc":"Air mover hire","qty":3,"unit":"ea","days":12,"rate":35,"include":true,"note":"","override":{"days":true}},{"id":"sc2","auto":"equipment:dehumidifier","desc":"Dehumidifier hire","qty":1,"unit":"ea","days":12,"rate":75,"include":true,"note":"","override":{"days":true}},{"id":"sc3","auto":"removal:plasterboard","desc":"Remove plasterboard","qty":2.64,"unit":"m²","rate":48,"include":true,"note":""},{"id":"sc4","auto":null,"desc":"Scrape back and seal wall, laundry","qty":1,"unit":"item","rate":180,"include":true,"note":""},{"id":"sc5","auto":null,"desc":"Antimicrobial treatment, laundry and hallway","qty":12.6,"unit":"m²","rate":9.5,"include":true,"note":""},{"id":"sc6","auto":"removal:skirting","desc":"Remove skirting","qty":1.46,"unit":"lm","rate":12,"include":true,"note":""},{"id":"sc7","auto":"affected:drying","desc":"Structural drying of the affected area","qty":8.03,"unit":"m²","rate":22,"include":true,"note":""},{"id":"sc8","auto":"visits:monitoring","desc":"Monitoring visit with moisture readings","qty":2,"unit":"visit","rate":140,"include":true,"note":""}],"gst":0.1,"validDays":30,"terms":"Price based on the drying period recorded in this report."},"report":{"preparedBy":"Marnin, SecureWorks WA","preparedFor":"Claims team","claimRef":"CLM-00-000001"},"floors":[{"id":"f1","polygon":[[0,0],[3.45,0],[3.45,2.52],[-0.65,2.52],[-0.65,0.98],[0,0.98]],"type":"carpet","visit":"v1"},{"id":"f2","polygon":[[0.3,2.52],[3.45,2.52],[3.45,3.98],[0.3,3.98]],"type":"tile","visit":"v1"},{"id":"f3","polygon":[[-0.65,2.52],[0.3,2.52],[0.3,3.98],[1.75,3.98],[1.75,5.0],[0.45,5.0],[0.45,7.36],[-0.65,7.36]],"type":"timber","visit":"v1"}],"floorThresholds":[{"id":"t1","a":[-0.55,2.52],"b":[0.21,2.52],"type":"strip","note":"Brass strip, carpet to planks"},{"id":"t2","a":[1.57,3.98],"b":[0.75,3.98],"type":"strip","note":"Tile to planks"}]}}
 </script>
@@ -1755,6 +3651,343 @@ function modelFaceMatch(mm, wallId, sideNum, roomId) {
   return mm.faces.find(f => f.wallId === wallId && sameSide(f))
     || mm.faces.find(f => f.wallId === wallId && (f.side == null || f.side === '')) || null;
 }
+/* Live moisture map (docs/MOISTURE.md): the phone's moisture model (web/moisture-engine.js, the same physics
+   as ios/SecureScan/Core/Moisture) run on this plan. Cached by its inputs, so redrawing costs nothing. Null when
+   there is nothing to model (no rooms, or no source and no reading with a value). */
+const MOIST = typeof globalThis !== 'undefined' ? globalThis.SecureScanMoisture : null;
+let liveMoistCache = { key: null, val: null };
+function liveMoistureOf(doc) {
+  if (!MOIST || !doc || !doc.markup) return null;
+  const m = doc.markup;
+  const rooms = (doc.rooms || []).filter(r => r && Array.isArray(r.polygon) && r.polygon.length >= 3);
+  const readings = (m.readings || []).filter(r => r && (r.kind === 'boundary' || (kindOf(r) === 'reading' && isNum(r.value))));
+  if (!rooms.length || !(doc.walls || []).length || (!(m.sources || []).length && !readings.length)) return null;
+  const mm = m.moistureModel && typeof m.moistureModel === 'object' ? m.moistureModel : {};
+  const plan = { walls: doc.walls, openings: doc.openings, rooms: doc.rooms,
+    markup: { floors: m.floors, floorThresholds: m.floorThresholds, sources: m.sources, thresholds: m.thresholds, visits: m.visits,
+      readings: readings.map(r => { const { photo, history, ...rest } = r; void photo; return Array.isArray(history) ? { ...rest, history: history.map(e => { const { photo: p2, ...e2 } = e || {}; void p2; return e2; }) } : rest; }),
+      moistureModel: { tweaks: mm.tweaks || [], visit: mm.visit, hoursSinceEvent: mm.hoursSinceEvent } } };
+  const key = JSON.stringify(plan);
+  if (liveMoistCache.key === key) return liveMoistCache.val;
+  let val = null;
+  try {
+    const res = MOIST.run(MOIST.input(plan));
+    const rep = MOIST.report(res);
+    val = { res, rep, field: MOIST.floorField(res), faces: MOIST.wallBase(res) };
+  } catch (e) { val = null; }
+  liveMoistCache = { key, val };
+  return val;
+}
+/* Colour for a model wetness (0.2 = the job's damp threshold, 0.4 = wet, 1 = soaked). */
+const HEAT = [[0.2, '#f2c14e'], [0.4, '#ec8a3c'], [0.7, '#cf3b2c']];
+const HEAT_EST_PATTERN = `<pattern id="p-heat-est" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect x="0" y="0" width="2.6" height="6" fill="#fff" fill-opacity=".72"/></pattern>`;
+function heatColour(w) { let c = null; for (const [t, col] of HEAT) if (w >= t) c = col; return c; }
+/* The bands blurred by about 10 cm: the map says "really wet here, easing off there" rather than drawing hard
+   lines between damp, wet and soaked. pxPerM: drawing units per metre. */
+/* Where the readings are, for the hatch: every reading the model used, on the floor (plan point) and on its wall
+   face (along, height). Cached on the live result. */
+function readingSpots(live) {
+  if (live.spots) return live.spots;
+  const res = live.res, floor = [], faces = [];
+  for (const c of res.constraints) {
+    if (c.isScoper || !c.origin || !('reading' in c.origin)) continue;
+    const l = c.loc;
+    if (l.surface === 'floor') floor.push(l.pos);
+    else { const w = res.input.walls[l.wall]; floor.push(w.point(l.along)); faces.push({ wallId: w.id, side: l.side, along: l.along, z: l.height }); }
+  }
+  return (live.spots = { floor, faces });
+}
+/* Estimated (hatched) means far from any reading: more than 1 m on a floor, 0.8 m on a wall. Close to a reading the
+   map is shown plainly, so the readings never sit in little clear discs. */
+const HATCH_FAR_FLOOR = 1.0, HATCH_FAR_WALL = 0.8;
+/* An edge as two paths: solid runs where `near(point)` (confirmed by a reading), dashed runs elsewhere. Points are
+   in metres; S maps them to the drawing. */
+function edgeLines(loops, near, S, cls, sw, skip = null) {
+  let solid = '', dashed = '';
+  for (const loop of loops) {
+    const pts = loop.concat([loop[0]]), flags = pts.map(q => skip && skip(q) ? -1 : near(q) ? 1 : 0);
+    let run = [pts[0]], f0 = flags[0];
+    const flush = () => { if (f0 >= 0 && run.length >= 2) { const dd = pathD(run.map(S), false); if (f0) solid += dd; else dashed += dd; } };
+    for (let i = 1; i < pts.length; i++) {
+      if (flags[i] !== f0) { if (flags[i] >= 0 && f0 >= 0) run.push(pts[i]); flush(); run = [pts[i]]; f0 = flags[i]; }
+      else run.push(pts[i]);
+    }
+    flush();
+  }
+  // a hint of the limit, not a traced border: thin, faint and broken (fainter still where it is only estimated)
+  const tw = sw * 0.6;
+  return (solid ? `<path class="${cls} ${cls}-confirmed" d="${solid}" fill="none" stroke="#b5652e" stroke-opacity=".38" stroke-width="${f1(tw)}" stroke-dasharray="${f1(sw * 3)} ${f1(sw * 1.6)}" stroke-linejoin="round" stroke-linecap="round"/>` : '') +
+    (dashed ? `<path class="${cls} ${cls}-estimated" d="${dashed}" fill="none" stroke="#b5652e" stroke-opacity=".26" stroke-width="${f1(tw)}" stroke-dasharray="${f1(sw * 1.4)} ${f1(sw * 2.4)}" stroke-linejoin="round" stroke-linecap="round"/>` : '');
+}
+/* The map as a gradient, not bands with edges: many faint layers stacked from barely damp to soaked, each a
+   little stronger, and the whole field faded with distance from the readings, so it is strongest where moisture
+   was read and fades away where the model is only estimating. No outline anywhere. */
+const HEAT_STEPS = [0.08, 0.13, 0.18, 0.24, 0.31, 0.4, 0.52, 0.68, 0.85];
+const HEAT_PALETTES = {
+  warm: [[0, [242, 193, 78]], [0.4, [236, 138, 60]], [1, [207, 59, 44]]],
+  blue: [[0, [150, 200, 240]], [0.4, [64, 140, 214]], [1, [22, 70, 150]]],
+};
+let HEAT_PALETTE = 'blue';
+function heatStepColour(t) {
+  const stops = HEAT_PALETTES[globalThis.__heatPalette || HEAT_PALETTE] || HEAT_PALETTES.blue;
+  let i = 0; while (i < stops.length - 2 && t > stops[i + 1][0]) i++;
+  const [t0, c0] = stops[i], [t1, c1] = stops[i + 1], u = clamp((t - t0) / (t1 - t0), 0, 1);
+  return 'rgb(' + c0.map((c, k) => Math.round(c + (c1[k] - c) * u)).join(',') + ')';
+}
+const READ_FADE = 2.0;   // metres: how far from a reading the colour keeps most of its strength
+const readFade = d => 0.4 + 0.6 * Math.exp(-(d / READ_FADE) * (d / READ_FADE));
+/* How strong to draw a cell: strongest at the leak source and falling away with how far the water had to travel
+   from it (through the cavity, under the skirting, across the floor), with the readings holding the colour up
+   round themselves (but never above the source). Without a marked source, the readings alone set it. */
+const SRC_FALL = 1.2;    // metres of travel for the colour to drop by about two thirds
+function emphasis(D, dRead, hasSrc) {
+  if (!hasSrc) return readFade(dRead);
+  const src = isFinite(D) ? Math.exp(-D / SRC_FALL) : 0, rd = Math.exp(-(dRead / 1.2) * (dRead / 1.2));
+  return 0.3 + 0.7 * Math.max(src, 0.6 * rd);
+}
+/* A 3x3 average over the cells that are on the surface, so the drawing reads as one spread, not speckle. */
+function smoothField(vals, nx, ny) {
+  const out = new Float64Array(vals.length);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i; if (vals[k] < 0) { out[k] = vals[k]; continue; }
+    let s = 0, n = 0;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const x = i + a, y = j + b; if (x < 0 || y < 0 || x >= nx || y >= ny) continue;
+      const v = vals[y * nx + x]; if (v < 0) continue; const wt = a || b ? 1 : 2; s += v * wt; n += wt;
+    }
+    out[k] = s / n;
+  }
+  return out;
+}
+function gradientBands(vals, loopsAt, d, cls, op) {
+  let out = '';
+  for (const iso of HEAT_STEPS) {
+    const ls = loopsAt(vals, iso);
+    if (ls.length) out += `<path class="${cls}" data-iso="${iso}" d="${d(ls)}" fill="${heatStepColour(iso)}" fill-opacity="${op}" fill-rule="evenodd"/>`;
+  }
+  return out;
+}
+function softBands(bands, pxPerM) {
+  if (!bands) return '';
+  const sd = Math.max(0.5, 0.12 * pxPerM), id = 'f-heat-soft-' + Math.round(sd * 10);
+  return `<filter id="${id}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${f1(sd)}"/></filter><g class="heat-soft" filter="url(#${id})">${bands}</g>`;
+}
+/* The map as blocks: square tiles laid on the scan's own grid (lined up with its walls), each tile one flat colour
+   stepped by how wet the model thinks it is there, faded with distance from the readings. Tiles a reading sits in
+   get a thin rim, so you can see which blocks were measured and which the model filled in. No outline round the
+   wet area: the outer tiles are simply the faintest step. */
+const HEAT_TILE = 0.03;   // metres
+const MAX_TILES = 12000;  // per drawing; past that the blocks grow (never past the model's own cell)
+const TILE_STEPS = [0.07, 0.12, 0.18, 0.25, 0.33, 0.42, 0.53, 0.66];
+let HEAT_STYLE = 'tiles';
+function tileLevel(v) { let k = -1; for (let i = 0; i < TILE_STEPS.length; i++) if (v >= TILE_STEPS[i]) k = i; return k; }
+/* sample(u, v) -> { v: shown wetness or null outside, read: true if a reading is in the tile }, for the tile whose
+   low corner is (u, v) in the frame's metres; corner(u, v) maps a frame point to the drawing. */
+function heatTiles(nu, nv, T, sample, corner, cls, op) {
+  // one path per step (thousands of 5 cm tiles as a handful of elements), and one for the measured rims
+  const gap = 0.05, g = gap * T, byLevel = TILE_STEPS.map(() => []), rims = [];
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    const u = i * T, v = j * T, q = sample(u, v);
+    if (!q || q.v == null) continue;
+    const k = tileLevel(q.v);
+    if (k < 0) continue;
+    const pts = [corner(u + g, v + g), corner(u + T - g, v + g), corner(u + T - g, v + T - g), corner(u + g, v + T - g)];
+    const dd = 'M' + pts.map(p => f1(p[0]) + ' ' + f1(p[1])).join('L') + 'Z';
+    byLevel[k].push(dd);
+    if (q.read) rims.push(dd);
+  }
+  let out = '';
+  byLevel.forEach((ds, k) => {
+    if (!ds.length) return;
+    const t = (k + 1) / TILE_STEPS.length, fo = (op * (0.18 + 0.82 * Math.pow(t, 1.4))).toFixed(2);
+    out += `<path class="${cls}" data-level="${k}" d="${ds.join('')}" fill="${heatStepColour(0.05 + 0.95 * t)}" fill-opacity="${fo}"/>`;
+  });
+  if (rims.length) out += `<path class="${cls}-read" d="${rims.join('')}" fill="none" stroke="${heatStepColour(1)}" stroke-opacity=".75" stroke-width="1"/>`;
+  return out;
+}
+/* The field between cell centres, bilinear over the cells that are on the surface (wet >= 0): lets blocks smaller than
+   the model's cells step smoothly instead of repeating each cell. x, y in cells; null off the surface. */
+function bilerp(vals, inside, nx, ny, x, y) {
+  const i0 = Math.floor(x - 0.5), j0 = Math.floor(y - 0.5), fx = x - 0.5 - i0, fy = y - 0.5 - j0;
+  const ci = Math.floor(x), cj = Math.floor(y);
+  if (ci < 0 || cj < 0 || ci >= nx || cj >= ny || !inside(cj * nx + ci)) return null;
+  let s = 0, ws = 0;
+  for (const [a, b, wt] of [[0, 0, (1 - fx) * (1 - fy)], [1, 0, fx * (1 - fy)], [0, 1, (1 - fx) * fy], [1, 1, fx * fy]]) {
+    const i = i0 + a, j = j0 + b;
+    if (i < 0 || j < 0 || i >= nx || j >= ny || !inside(j * nx + i) || wt <= 0) continue;
+    s += vals[j * nx + i] * wt; ws += wt;
+  }
+  return ws > 0 ? s / ws : null;
+}
+/* The frame the floor tiles sit on: the scan's main wall direction, anchored at a wall end. */
+function tileFrame(live) {
+  if (live.tileFrame) return live.tileFrame;
+  const ws = live.res.input.walls || [];
+  let best = null, bin = new Map();
+  for (const w of ws) {
+    const a = w.point(0), b = w.point(w.length);
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+    if (L < 0.3) continue;
+    let ang = Math.atan2(dy, dx) % (Math.PI / 2); if (ang < 0) ang += Math.PI / 2;
+    const key = Math.round(ang * 90);
+    const e = bin.get(key) || { s: 0, sx: 0, sy: 0, o: a }; e.s += L; e.sx += L * Math.cos(4 * ang); e.sy += L * Math.sin(4 * ang); bin.set(key, e);
+    if (!best || e.s > best.s) best = e;
+  }
+  const ang = best ? Math.atan2(best.sy, best.sx) / 4 : 0, o = best ? best.o : [0, 0];
+  return (live.tileFrame = { ex: [Math.cos(ang), Math.sin(ang)], ey: [-Math.sin(ang), Math.cos(ang)], o });
+}
+/* One wall face of the live model on an elevation: bands up the wall, hatch over what is estimated, the assessor's
+   own marks outlined, and a note line where the model's band stops (it covers the bottom 1.2 m). X / Y map metres
+   along the wall from end a / height to sheet units. Null when the face is dry. */
+function wallHeatSVG(live, wallId, side, map, L, H, opt = {}) {
+  const M = MOIST;
+  if (!live.walls) live.walls = M.faceFields(live.res);
+  const f = live.walls.find(q => q.wallId === wallId && q.side === side);
+  if (!f) return null;
+  const vals = Float64Array.from(f.wet, v => v < 0 ? 0 : v);
+  if (!vals.some(v => v >= M.DAMP)) return null;
+  const P = p => map(clamp(p[0] * f.colWidth, 0, L), clamp(p[1] * f.h, 0, H));
+  const loopsAt = (v, iso) => M.contours(v, f.cols, f.rows, iso).map(l => M.smooth(l)).filter(l => l.length >= 3);
+  const d = loops => loops.map(l => pathD(l.map(P))).join('');
+  // faded with distance from the readings: on this face (along, height), or anywhere near it in plan
+  const sp = readingSpots(live), w = live.res.input.walls.find(x => x.id === wallId);
+  const mine = sp.faces.filter(q => q.wallId === wallId && q.side === side);
+  const sm = smoothField(f.wet, f.cols, f.rows), hasSrc = (live.res.sources || []).some(x => x.loc);
+  const shown = Float64Array.from(vals, (v0, k) => {
+    if (v0 <= 0) return 0;
+    const v = f.prov[k] === 'scoper' ? v0 : Math.max(0, sm[k]);
+    const a = ((k % f.cols) + 0.5) * f.colWidth, z = (Math.floor(k / f.cols) + 0.5) * f.h, p = w ? w.point(a) : [0, 0];
+    let dm = 9;
+    for (const q of mine) dm = Math.min(dm, Math.hypot(q.along - a, q.z - z));
+    for (const q of sp.floor) dm = Math.min(dm, Math.hypot(q[0] - p[0], q[1] - p[1], z) + 0.3);
+    return f.prov[k] === 'scoper' ? v : v * emphasis(f.travel ? f.travel[k] : Infinity, dm, hasSrc);
+  });
+  function wallTiles() {
+    const top = f.rows * f.h, nWet = shown.reduce((a, v) => a + (v >= TILE_STEPS[0] * 0.8 ? 1 : 0), 0);
+    let T = globalThis.__heatTile || HEAT_TILE;
+    const est = nWet * (f.colWidth / T) * (f.h / T);
+    if (est > MAX_TILES / 2) T = Math.min(Math.max(f.h, f.colWidth), Math.ceil(T * Math.sqrt(est / (MAX_TILES / 2)) * 100) / 100);
+    const sample = (u, v) => {
+      if (u >= L - 0.01 || v >= top - 0.01) return null;
+      const val = bilerp(shown, k => f.wet[k] >= 0, f.cols, f.rows, (u + T / 2) / f.colWidth, (v + T / 2) / f.h);
+      if (val === null) return null;
+      const read = mine.some(q => q.along >= u && q.along < u + T && q.z >= v && q.z < v + T);
+      return { v: val, read };
+    };
+    return heatTiles(Math.ceil(L / T), Math.ceil(top / T), T, sample, (u, v) => map(Math.min(u, L), Math.min(v, top)), 'elev-heat-tile', opt.tileOpacity || 0.75);
+  }
+  // the blur stays on the wall: clipped to the face
+  const cid = 'cw-' + wallId.replace(/[^\w-]/g, '') + '-' + side + '-' + Math.round(map(0, 0)[0]) + '-' + Math.round(map(0, 0)[1]);
+  let svg = `<clipPath id="${cid}"><path d="${pathD([map(0, 0), map(L, 0), map(L, H), map(0, H)])}"/></clipPath><g clip-path="url(#${cid})">` +
+    ((globalThis.__heatStyle || HEAT_STYLE) === 'tiles' ? wallTiles() :
+    softBands(gradientBands(shown, loopsAt, d, 'elev-heat-band', opt.opacity || 0.2), len(sub(map(1, 0), map(0, 0))))) + '</g>';
+  const est = [];
+  const sc = loopsAt(Float64Array.from(f.prov, p => p === 'scoper' ? 1 : 0), 0.5);
+  if (sc.length) svg += `<path class="elev-heat-scoper" d="${d(sc)}" fill="none" stroke="#5a2d82" stroke-width="1.4" stroke-dasharray="5 3" fill-rule="evenodd"/>`;
+  const top = f.rows * f.h;
+  let reachesTop = false;
+  for (let c = 0; c < f.cols; c++) if (vals[(f.rows - 1) * f.cols + c] >= M.DAMP) reachesTop = true;
+  if (opt.note !== false && reachesTop && top < H - 0.05) {
+    const A = map(0, top), B = map(L, top);
+    svg += `<line class="elev-heat-top" x1="${f1(A[0])}" y1="${f1(A[1])}" x2="${f1(B[0])}" y2="${f1(B[1])}" stroke="#cf3b2c" stroke-width="1" stroke-dasharray="2 3"/>`;
+    svg += svgText(Math.min(A[0], B[0]) + 4, A[1] - 4, `Model stops at ${Math.round(top * 1000)} mm: measure higher before setting the cut`, { fs: 9.5, fill: '#9b2c20', halo: true, italic: true });
+  }
+  return { svg: `<g class="elev-heat">${svg}</g>`, est: est.length > 0 };
+}
+/* The heat map layers for renderPlan: floor bands (vector contours of the model's floor field), hatch over what is
+   estimated, an outline round what the assessor set, and a strip along each wall face coloured by its base. */
+function heatMapSVG(live, S, opt = {}) {
+  const f = live.field, M = MOIST;
+  const toPlan = loop => loop.map(p => S([f.origin[0] + p[0] * f.h, f.origin[1] + p[1] * f.h]));
+  const loopsAt = (vals, iso) => M.contours(vals, f.nx, f.ny, iso).map(l => M.smooth(l)).filter(l => l.length >= 3);
+  const vals = Float64Array.from(f.wet, v => v < 0 ? 0 : v), sm = smoothField(f.wet, f.nx, f.ny);
+  const d = loops => loops.map(l => pathD(toPlan(l))).join('');
+  const spots = readingSpots(live).floor, hasSrc = (live.res.sources || []).some(x => x.loc);
+  const shown = Float64Array.from(vals, (v0, k) => {
+    if (v0 <= 0) return 0;
+    if (f.prov[k] === 'scoper') return v0;
+    const v = Math.max(0, sm[k]);
+    const x = f.origin[0] + ((k % f.nx) + 0.5) * f.h, y = f.origin[1] + (Math.floor(k / f.nx) + 0.5) * f.h;
+    let dm = 9; for (const q of spots) dm = Math.min(dm, Math.hypot(q[0] - x, q[1] - y));
+    return globalThis.__noFade ? v : v * emphasis(f.travel ? f.travel[k] : Infinity, dm, hasSrc);
+  });
+  let floor;
+  if ((globalThis.__heatStyle || HEAT_STYLE) === 'tiles') {
+    const fr = tileFrame(live);
+    let T = globalThis.__heatTile || HEAT_TILE;
+    const P = (u, v) => add(fr.o, add(mul(fr.ex, u), mul(fr.ey, v)));
+    // the box of the cells that will show, in the tile frame, snapped to whole tiles from the wall end
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity, nWet = 0;
+    for (let k = 0; k < shown.length; k++) {
+      if (!(shown[k] >= TILE_STEPS[0] * 0.8)) continue;
+      nWet++;
+      const x = (k % f.nx), y = Math.floor(k / f.nx);
+      for (const [a, b] of [[x - 1, y - 1], [x + 2, y + 2]]) {
+        const r = sub([f.origin[0] + a * f.h, f.origin[1] + b * f.h], fr.o), u = dot(r, fr.ex), v = dot(r, fr.ey);
+        u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+      }
+    }
+    // keep a drawing to about MAX_TILES blocks (a whole-house spread in a printed report): bigger blocks past that
+    if (nWet) { const est = nWet * (f.h / T) * (f.h / T); if (est > MAX_TILES) T = Math.min(f.h, Math.ceil(T * Math.sqrt(est / MAX_TILES) * 100) / 100); }
+    if (!nWet) { u0 = u1 = v0 = v1 = 0; }
+    u0 = Math.floor(u0 / T) * T; v0 = Math.floor(v0 / T) * T;
+    const at = p => { const i = Math.floor((p[0] - f.origin[0]) / f.h), j = Math.floor((p[1] - f.origin[1]) / f.h);
+      return i < 0 || j < 0 || i >= f.nx || j >= f.ny ? -1 : j * f.nx + i; };
+    const sample = (u, v) => {
+      const c = P(u0 + u + T / 2, v0 + v + T / 2);
+      const val = bilerp(shown, k => f.wet[k] >= 0, f.nx, f.ny, (c[0] - f.origin[0]) / f.h, (c[1] - f.origin[1]) / f.h);
+      if (val === null) return null;
+      const read = spots.some(q => Math.abs(dot(sub(q, c), fr.ex)) <= T / 2 && Math.abs(dot(sub(q, c), fr.ey)) <= T / 2);
+      return { v: val, read };
+    };
+    floor = heatTiles(Math.ceil((u1 - u0) / T) + 1, Math.ceil((v1 - v0) / T) + 1, T, sample, (u, v) => S(P(u0 + u, v0 + v)), 'heat-tile', opt.faint ? 0.6 : 0.78);
+  } else floor = softBands(gradientBands(shown, loopsAt, d, 'heat-band', opt.faint ? 0.16 : 0.19), len(sub(S([1, 0]), S([0, 0]))));
+  const mask = which => Float64Array.from(f.wet, (v, k) => v >= M.DAMP && f.prov[k] === which ? 1 : 0);
+  const est = [], meas = loopsAt(mask('measured'), 0.5);
+  // what the assessor set is outlined whether they marked it wet or dry
+  const sco = loopsAt(Float64Array.from(f.wet, (v, k) => v >= 0 && f.prov[k] === 'scoper' ? 1 : 0), 0.5);
+  if (sco.length) floor += `<path class="heat-scoper" d="${d(sco)}" fill="none" stroke="#5a2d82" stroke-width="1.4" stroke-dasharray="5 3" fill-rule="evenodd"/>`;
+  // wall faces: the base of each face, a narrow strip just off the wall
+  let walls = '';
+  for (const fc of live.faces) {
+    const w = live.res.input.walls.find(x => x.id === fc.wallId);
+    if (!w) continue;
+    const sg = fc.side === 'a' ? 1 : -1, n = w.normal;
+    let run = null;
+    const flush = () => {
+      if (!run) return;
+      const p0 = w.point(run.s0), p1 = w.point(run.s1), o0 = HW, o1 = HW + (opt.thin ? 0.06 : 0.09);
+      const q = [add(p0, mul(n, sg * o0)), add(p1, mul(n, sg * o0)), add(p1, mul(n, sg * o1)), add(p0, mul(n, sg * o1))].map(S);
+      walls += `<path class="heat-face" data-wall="${esc(fc.wallId)}" data-side="${fc.side}" d="${pathD(q)}" fill="${run.col}"${run.est ? ' fill-opacity=".55"' : ''}/>` +
+        (run.est ? `<path d="${pathD(q)}" fill="url(#p-heat-est)"/>` : '');
+      run = null;
+    };
+    for (const c of fc.cols) {
+      const col = c ? heatColour(c.w) : null, est = !!c && c.prov === 'estimated';
+      if (!col) { flush(); continue; }
+      if (run && run.col === col && run.est === est) run.s1 = c.along + fc.colWidth / 2;
+      else { flush(); run = { col, est, s0: c.along - fc.colWidth / 2, s1: c.along + fc.colWidth / 2 }; }
+    }
+    flush();
+  }
+  return { floor, walls, est: est.length > 0 || live.faces.some(fc => fc.cols.some(c => c && c.prov === 'estimated' && c.w >= M.DAMP)),
+    scoper: sco.length > 0, measured: meas.length > 0, estLoopsM: est.map(l => l.map(p => [f.origin[0] + p[0] * f.h, f.origin[1] + p[1] * f.h])) };
+}
+/* One line on what the map rests on, for the legend and the report. */
+function heatSummary(live) {
+  const t = live.rep.totals, fl = t.floor, parts = [];
+  const m2 = x => x.toFixed(1) + ' m²';
+  if (fl.total > 0) {
+    const bits = [];
+    if (fl.measured > 0) bits.push(m2(fl.measured) + ' near a floor reading');
+    if (fl.scoper > 0) bits.push(m2(fl.scoper) + ' set on site');
+    if (fl.estimated > 0) bits.push(m2(fl.estimated) + ' estimated');
+    parts.push(`Wet floor about ${m2(fl.total)} (${bits.join(', ')})`);
+  }
+  const noFloor = live.rep.floors.filter(x => x.confidence && x.confidence.readings === 0 && x.wetArea.total > 0).map(x => x.name || x.roomId);
+  if (noFloor.length) parts.push(`no floor reading in the ${noFloor.join(' or the ').toLowerCase()}, so the floor there is the model's estimate`);
+  return parts.join('; ');
+}
 /* Convert a freehand finger/mouse scrub stroke into a clean, organic, non-self-intersecting polygon (metres). */
 function scrubStrokeToPolygon(rawPts, radius = 0.45) {
   const pts = (rawPts || []).filter(isPt);
@@ -2203,8 +4436,12 @@ function renderPlan(doc, geo, opt) {
 
   // ---- affected areas & moisture model floor spread ----
   const mm = mk && layers.moisture !== false && layers.affected !== false ? moistureModelOf(doc) : null;
+  // the live moisture map (same model as the phone) replaces the phone's saved outline when it can be run here
+  const live = mk && layers.moisture !== false && !opt.works ? liveMoistureOf(doc) : null;
+  const heat = live ? heatMapSVG(live, S, { faint: !!opt.pinsOnly, thin: !!opt.pinsOnly }) : null;
+  if (heat) out.affected.push(`<g class="heat-map">${heat.floor}</g>`);
   let modelFloorUsed = false;
-  if (mm && mm.floors.length && !opt.works) {
+  if (!heat && mm && mm.floors.length && !opt.works) {
     for (const flm of mm.floors) {
       const d = flm.polygons.map(p => pathD(p.map(S))).join('');
       if (!d) continue;
@@ -2238,7 +4475,8 @@ function renderPlan(doc, geo, opt) {
   // ---- wet-wall zones (indicative, 0.5 m either side of an elevated/wet wall reading) ----
   const readings = mk && layers.readings ? m.readings.filter(r => isPt(r.pos)) : [];
   let wetUsed = false;
-  if (mk && layers.wetzones) {
+  if (heat) out.wet.push(`<g class="heat-faces">${heat.walls}</g>`);
+  if (mk && layers.wetzones && !heat) {
     const perWall = new Map();
     for (const r of readings) {
       const w = geo.wallById.get(r.wallId), st = statusOf(r, thr);
@@ -2425,6 +4663,14 @@ function renderPlan(doc, geo, opt) {
     lines.forEach((l, i) => out.labels.push(svgText(c[0], c[1] + 4.3 * PK + (i - (lines.length - 1) / 2) * LH, l, { fs: FS, weight: 600, anchor: 'middle', fill: C.waterDark, halo: true, attrs: 'class="source-label"' })));
   }
 
+  // the "Measure here next" spot is fixed by the model: keep labels off it (drawn further down)
+  const nextRd = heat && opt.next ? MOIST.nextReading(live.res) : null;
+  let nextPt = null;
+  if (nextRd) {
+    nextPt = nextRd.pos;
+    if (nextRd.surface === 'face') { const w = geo.wallById.get(nextRd.wallId); if (w) nextPt = add(nextPt, mul(w.n, (nextRd.side === 'a' ? 1 : -1) * (HW + 0.12))); }
+    const c = S(nextPt); placer.add(boxAt(c[0], c[1], 24 * PK, 24 * PK));
+  }
   // ---- room labels ----
   for (const r of geo.rooms) {
     const name = roomName(r), area = fmtArea(r.area);
@@ -2450,6 +4696,31 @@ function renderPlan(doc, geo, opt) {
     });
     const { v, c } = placer.placeAny(variants);
     out.labels.push(`<g class="affected-label" data-area="${area.toFixed(2)}">` + v.lines.map((t, i) => svgText(c[0], c[1] + 4 + (i - (v.lines.length - 1) / 2) * 14, t, { fs: 11.5, italic: true, anchor: 'middle', fill: C.waterDark, halo: true })).join('') + '</g>');
+  }
+
+  // ---- moisture map: say so where the floor is the model's estimate ----
+  if (heat) for (const loop of heat.estLoopsM.filter(l => Math.abs(signedArea(l)) >= 0.6).sort((a, b) => Math.abs(signedArea(b)) - Math.abs(signedArea(a))).slice(0, 3)) {
+    const txt = 'Estimated, not metered', fs = 10 * Math.min(LK, 1.6), w = textW(txt, fs) + 6, h = fs + 5;
+    const cands = candidatesIn(loop, labelPoint(loop, 0.3), 0.12, 2).map(S);
+    if (!cands.length) continue;
+    const c = cands.find(q => !placer.blocked(boxAt(q[0], q[1], w, h)));
+    if (!c) continue;
+    placer.add(boxAt(c[0], c[1], w, h));
+    out.labels.push(svgText(c[0], c[1] + fs * 0.36, txt, { fs, italic: true, anchor: 'middle', fill: '#7a4a00', halo: true, attrs: 'class="heat-est-label"' }));
+  }
+
+  // ---- "Measure here next" (editing only): the spot where one more reading would teach the map the most ----
+  if (nextRd) {
+    const nx = nextRd, p = nextPt;
+    {
+      const c = S(p), r = 11 * PK;
+      out.labels.push(`<g class="next-reading" data-x="${p[0].toFixed(2)}" data-y="${p[1].toFixed(2)}"><title>${esc(nx.message)}</title>` +
+        `<circle cx="${f1(c[0])}" cy="${f1(c[1])}" r="${f1(r)}" fill="#fff" fill-opacity=".85" stroke="#1b73c8" stroke-width="${f1(2 * PK)}" stroke-dasharray="${f1(4 * PK)} ${f1(3 * PK)}"/>` +
+        `<circle cx="${f1(c[0])}" cy="${f1(c[1])}" r="${f1(3 * PK)}" fill="#1b73c8"/>` +
+        (() => { const t = 'Measure here next', fs = 11 * LK, tw = textW(t, fs, true) + 6, th = fs + 5;
+          const q = placer.place([[c[0], c[1] + r + th / 2 + 2], [c[0], c[1] - r - th / 2 - 2], [c[0] + r + tw / 2 + 3, c[1]], [c[0] - r - tw / 2 - 3, c[1]]], v => boxAt(v[0], v[1], tw, th));
+          return svgText(q[0], q[1] + fs * 0.36, t, { fs, weight: 700, anchor: 'middle', fill: '#1b73c8', halo: true }); })() + '</g>');
+    }
   }
 
   // ---- removal tags: the reference (report plans) or what and how much ----
@@ -2484,6 +4755,11 @@ function renderPlan(doc, geo, opt) {
     if (sources.length) rows.push({ sym: 'source', text: sources.length > 1 ? 'Water sources' : 'Water source' });
     if (affected.length) rows.push({ sym: 'affected', text: (scrubbedUsed ? 'Affected area (indicative) · ' : 'Affected area · ') + fmtArea(affected.reduce((s, a) => s + polygonArea(a.polygon), 0)) });
     if (modelFloorUsed) { const mArea = mm.totals && mm.totals.floorM2 && isNum(mm.totals.floorM2.total) ? mm.totals.floorM2.total : mm.floors.reduce((s, f) => s + polygonArea(f.polygons[0]), 0); rows.push({ sym: 'wash', text: 'Indicative moisture spread (model) · ' + fmtArea(mArea) }); }
+    if (heat) {
+      rows.push({ sym: 'heat', text: 'Moisture map: strongest at the leak, fading as the water travels; the readings reshape it' });
+
+      if (heat.scoper) rows.push({ sym: 'heatScoper', text: 'Purple outline: marked wet or dry on site by the assessor' });
+    }
     if (flowUsed) rows.push({ sym: 'flow', text: 'Direction of spread' });
     for (const [item, t] of removalTotals) rows.push({ sym: 'removal', text: `Remove ${(ITEMS[item] || ITEMS.other).label.toLowerCase()} · ${t.lm.toFixed(2)} lm` + (t.m2 > 0 ? ` · ${t.m2.toFixed(2)} m²` : '') });
     for (const t of fl.types) rows.push({ sym: 'floor:' + t, text: FLOOR_TYPES[t] + ' floor' });
@@ -2510,6 +4786,12 @@ function renderPlan(doc, geo, opt) {
     if (m.meter) notes.push('Meter: ' + m.meter + '. Readings are comparative, as displayed by the meter.');
     notes.push(`Status colours use this job's thresholds (${thr.damp}% / ${thr.wet}%) as a display aid only; they are not an industry standard.`);
   }
+  if (heat) {
+    const sum = heatSummary(live);
+    const story = MOIST.story(live.res).filter(l => !l.startsWith('Next: '));
+    if (story.length) notes.push('Where the water went (the model\'s story, rebuilt with every reading): ' + story.join(' '));
+    notes.push('Moisture map: the SecureScan drying model works out where the water went from the marked source (down inside the wall, out under the skirting, through the floor covering, stopped by walls, through doorways), then fits it to the meter readings. Within 0.4 m of a reading the map shows the reading. Everything else is an estimate to check on site.' + (sum ? ' ' + sum + '.' : ''));
+  }
   const scaleY = planBottom + 44;
   const legend = rows.length && !opt.bare ? legendSVG(rows, notes, 40, scaleY + 52, W - 80) : { svg: '', h: 0 };
   const H = Math.round(scaleY + 46 + (legend.h ? legend.h + 24 : 0));
@@ -2523,7 +4805,7 @@ function renderPlan(doc, geo, opt) {
   hits.push({ kind: 'title', poly: boxAt(W / 2, 92, Math.max(textW(doc.address || 'Tap to add the address', 20) + 40, 260), 80) });
   const scale = `<g class="scale-bar"><rect x="40" y="${f1(scaleY)}" width="${U}" height="5" fill="#111"/>${svgText(40, scaleY + 25, '1 m', { fs: 15 })}</g>`;
 
-  const defs = `<defs><pattern id="p-hatch" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="${C.water}" stroke-width="1.1" stroke-opacity=".45"/></pattern></defs>`;
+  const defs = `<defs><pattern id="p-hatch" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="${C.water}" stroke-width="1.1" stroke-opacity=".45"/></pattern>${HEAT_EST_PATTERN}</defs>`;
   const body = defs + fl.defs + `<rect class="sheet-bg" x="0" y="0" width="${W}" height="${H}" fill="#fff"/>` + (opt.bare ? '' : title) +
     `<g class="rooms">${out.rooms.join('')}</g><g class="floors">${fl.zones}</g><g class="floor-removals">${fl.removals}</g><g class="affected-layer">${out.affected.join('')}</g><g class="furniture" fill="none" stroke="${C.furn}" stroke-width="1">${out.furn.join('')}</g>` +
     `<g class="walls">${out.walls.join('')}</g><g class="openings">${out.openings.join('')}</g><g class="thresholds">${fl.thresholds}</g><g class="floor-removal-tags">${fl.tags}</g><g class="wetzones">${out.wet.join('')}</g>` +
@@ -2581,7 +4863,12 @@ function goalTick(x, y, k = 1) {
   return `<g class="goal-tick"><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(5.4 * k)}" fill="${C.dry}" stroke="#fff" stroke-width="${f1(1 * k)}"/><path d="M${f1(x - 2.6 * k)} ${f1(y + 0.1 * k)}L${f1(x - 0.6 * k)} ${f1(y + 2 * k)}L${f1(x + 2.8 * k)} ${f1(y - 2.1 * k)}" fill="none" stroke="#fff" stroke-width="${f1(1.4 * k)}" stroke-linecap="round" stroke-linejoin="round"/></g>`;
 }
 function sourceGlyph(x, y, k) {
-  return `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(15 * k)}" fill="${C.water}" fill-opacity=".14" stroke="${C.water}" stroke-opacity=".5" stroke-width="1"/><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(9 * k)}" fill="${C.water}"/><circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(3.4 * k)}" fill="#fff"/>`;
+  // a water drop on two ripple rings: where the water came from
+  const P = (a, b) => `${f1(x + a * k)} ${f1(y + b * k)}`, r = f1(7 * k);
+  return `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(19 * k)}" fill="${C.water}" fill-opacity=".08" stroke="${C.water}" stroke-opacity=".35" stroke-width="1"/>` +
+    `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(13 * k)}" fill="#fff" fill-opacity=".85" stroke="${C.water}" stroke-opacity=".6" stroke-width="1.2"/>` +
+    `<path d="M${P(0, -10)} Q${P(7.5, -1.5)} ${P(6.6, 2.5)} A${r} ${r} 0 1 1 ${P(-6.6, 2.5)} Q${P(-7.5, -1.5)} ${P(0, -10)}Z" fill="${C.water}" stroke="#fff" stroke-width="${f1(Math.max(0.8, 1.2 * k))}"/>` +
+    `<path d="M${P(-2.6, 1.6)} Q${P(-2.8, 4.6)} ${P(0.2, 5.6)}" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="${f1(Math.max(0.7, 1.4 * k))}" stroke-linecap="round"/>`;
 }
 function cameraGlyph(x, y) {
   return `<rect x="${f1(x - 9)}" y="${f1(y - 6)}" width="18" height="13" rx="2.5" fill="${C.photo}" stroke="#fff" stroke-width="1"/><rect x="${f1(x - 4)}" y="${f1(y - 9)}" width="7" height="4" rx="1" fill="${C.photo}"/><circle cx="${f1(x)}" cy="${f1(y + 0.5)}" r="4" fill="#fff"/><circle cx="${f1(x)}" cy="${f1(y + 0.5)}" r="2" fill="${C.photo}"/>`;
@@ -2654,11 +4941,13 @@ function layoutReadings(readings, geo, side, S, PK = 1) {
       continue;
     }
     if (!w) { out.push({ r, c: S(r.pos), anchor: null, into: null }); continue; }
-    if (!perWall.has(w.id)) perWall.set(w.id, []);
-    perWall.get(w.id).push({ r, s });
+    // each side of a wall gets its own row: a reading taken from the other room sits on that room's side
+    const key = w.id + '|' + (itemSide(w, r) || side(w));
+    if (!perWall.has(key)) perWall.set(key, []);
+    perWall.get(key).push({ r, s });
   }
-  for (const [wid, list] of perWall) {
-    const w = geo.wallById.get(wid), into = mul(w.n, side(w));
+  for (const [key, list] of perWall) {
+    const [wid, sd] = key.split('|'), w = geo.wallById.get(wid), into = mul(w.n, +sd);
     list.sort((p, q) => p.s - q.s || p.r.n - q.r.n);
     const clusters = [];
     for (const it of list) { const c = clusters[clusters.length - 1]; if (c && it.s - c[c.length - 1].s < 0.3) c.push(it); else clusters.push([it]); }
@@ -2725,6 +5014,10 @@ function legendSymbol(sym, x, y) {
     case 'mark': return `<rect x="${x + 8}" y="${y - 4}" width="8" height="8" fill="${C.tape}"/>`;
     case 'mline': return `<path d="M${x} ${y + 6}L${x + 12} ${y}L${x + 24} ${y - 4}" fill="none" stroke="${C.tape}" stroke-width="1.6" stroke-dasharray="5 3"/><rect x="${x + 8.5}" y="${y - 3.5}" width="7" height="7" fill="${C.tape}"/>`;
     case 'photo': return cameraGlyph(x + 12, y);
+    case 'heat': return `<defs><linearGradient id="g-heat-leg"><stop offset="0" stop-color="${heatStepColour(1)}" stop-opacity=".8"/><stop offset=".5" stop-color="${heatStepColour(0.4)}" stop-opacity=".5"/><stop offset="1" stop-color="${heatStepColour(0)}" stop-opacity=".08"/></linearGradient></defs><rect x="${x}" y="${y - 8}" width="24" height="16" fill="url(#g-heat-leg)"/>`;
+    case 'heatEdge': return `<line x1="${x}" y1="${y}" x2="${x + 10}" y2="${y}" stroke="#b5652e" stroke-opacity=".5" stroke-width="1.1" stroke-dasharray="5 2.5"/><line x1="${x + 13}" y1="${y}" x2="${x + 24}" y2="${y}" stroke="#b5652e" stroke-opacity=".38" stroke-width="1.1" stroke-dasharray="2 3.5"/>`;
+    case 'heatEst': return `<defs>${HEAT_EST_PATTERN}</defs><rect x="${x}" y="${y - 8}" width="24" height="16" fill="${HEAT[1][1]}" fill-opacity=".5"/><rect x="${x}" y="${y - 8}" width="24" height="16" fill="url(#p-heat-est)"/>`;
+    case 'heatScoper': return `<rect x="${x + 1}" y="${y - 7}" width="22" height="14" fill="${HEAT[1][1]}" fill-opacity=".5" stroke="#5a2d82" stroke-width="1.4" stroke-dasharray="5 3"/>`;
     case 'wash': return `<rect x="${x}" y="${y - 8}" width="24" height="16" fill="${C.water}" fill-opacity=".1" stroke="${C.water}" stroke-opacity=".45" stroke-width="1" stroke-dasharray="4 3"/>`;
     case 'cutline': return `<rect x="${x + 2}" y="${y - 7}" width="20" height="14" fill="none" stroke="${C.removal}" stroke-opacity=".7" stroke-width="1.2" stroke-dasharray="3 2"/>` + tagSVG([x + 12, y], 'X1', null, 7.5);
     case 'planned': return `<g opacity=".45">${equipGlyph(x + 12, y, 'airMover')}</g>`;
@@ -2844,8 +5137,13 @@ function elevationBlock(e, doc, geo) {
       s += svgText(dx + (right ? 5 : -5), (yt + yF) / 2 + 4, Math.round(hM * 1000) + ' mm', { fs: 10.5, anchor: right ? 'start' : 'end', fill: C.removalDark, halo: true });
     }
   });
-  // moistureModel indicative wall tide-line wash (behind manual moisture-line marks)
-  const mmFace = modelFaceMatch(moistureModelOf(doc), w.id, e.side, e.room ? e.room.id : null);
+  // the live moisture model on this face: the same water physics as the plan, painted up the wall (behind the marks)
+  const live = liveMoistureOf(doc);
+  const heatFace = live ? wallHeatSVG(live, w.id, e.side >= 0 ? 'a' : 'b', (a, h) => [X(a), Y(h)], L, H) : null;
+  let hasHeat = false, hasHeatEst = false;
+  if (heatFace) { s += heatFace.svg; hasHeat = true; hasHeatEst = heatFace.est; }
+  // moistureModel indicative wall tide-line wash (behind manual moisture-line marks); the live map replaces it
+  const mmFace = heatFace ? null : modelFaceMatch(moistureModelOf(doc), w.id, e.side, e.room ? e.room.id : null);
   let hasModelTide = false;
   if (mmFace && mmFace.tideLine.length) {
     for (const run of mmFace.tideLine) {
@@ -2967,9 +5265,9 @@ function elevationBlock(e, doc, geo) {
   const body = `<g class="elevation" data-letter="${e.letter}" data-wall="${esc(w.id)}" data-x0="${f1(x0)}" data-floor="${f1(yF)}" data-scale="${U}" data-flip="${e.flip ? 1 : 0}" data-len="${L.toFixed(4)}">${s}${ssvg}${rsvg}${lsvg}</g>`;
   // geometry for drawing on the wall face (block-local sheet units)
   const face = { x0, x1: x0 + LU, top: y0, floor: yF, L, H, flip: e.flip };
-  return { e, w: BW, h: BH, body, hits, face, hasModelTide };
+  return { e, w: BW, h: BH, body, hits, face, hasModelTide, hasHeat, hasHeatEst };
 }
-const ELEV_DEFS = `<defs><pattern id="e-hatch" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="${C.removal}" stroke-width="1.1" stroke-opacity=".5"/></pattern></defs>`;
+const ELEV_DEFS = `<defs>${HEAT_EST_PATTERN}<pattern id="e-hatch" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="${C.removal}" stroke-width="1.1" stroke-opacity=".5"/></pattern></defs>`;
 function elevationLegend(blocks, doc, x, y, width) {
   const thr = doc.markup.thresholds, used = new Set(), items = [];
   for (const b of blocks) for (const r of b.e.readings) used.add(statusOf(r, thr));
@@ -2979,6 +5277,8 @@ function elevationLegend(blocks, doc, x, y, width) {
   if (used.has('ref')) items.push(['ref', 'Reference (dry)']);
   if (blocks.some(b => b.e.removals.length)) items.push(['cut', 'Removal zone']);
   if (blocks.some(b => b.e.marks.length)) items.push(['mline', 'Moisture line']);
+  if (blocks.some(b => b.hasHeat)) items.push(['heat', 'Moisture (fades away from the readings)']);
+  if (blocks.some(b => b.hasHeatEst)) items.push(['heatEst', 'Estimated']);
   if (blocks.some(b => b.hasModelTide)) items.push(['wash', 'Indicative moisture rise (model)']);
   if (blocks.some(b => b.e.sources.length)) items.push(['source', 'Water source']);
   let s = '', cx = x, cy = y;
@@ -3109,7 +5409,8 @@ function netModel(doc, geo, room, memo, elevByWall) {
   }
   for (const x of m.sources) {
     const w = geo.wallById.get(x.wallId);
-    if (!w || !isNum(x.height) || readingRoom(geo, doc, x, memo) !== room) continue;
+    // a leak inside the wall shows from both rooms
+    if (!w || !isNum(x.height) || (x.side !== 'cavity' && readingRoom(geo, doc, x, memo) !== room)) continue;
     const p = place(x, tOf(x, w)); if (p) p.e.sources.push({ x, s: p.s, h: clamp(x.height, 0, p.e.H) });
   }
   for (const x of m.removals) {
@@ -3719,7 +6020,10 @@ function renderCut(doc, geo, opt = {}) {
   if (!key) {
     const clip = room ? ` clip-path="url(#cc-${esc(uid)})"` : '';
     if (room) floor += `<clipPath id="cc-${esc(uid)}"><path d="${pathD(room.poly.map(p => S(p, 0)))}"/></clipPath>`;
-    if (mmCut && mmCut.floors.length) {
+    const liveC = mmCut || moist ? (!key && moist ? liveMoistureOf(doc) : null) : null;
+    const heatC = liveC ? heatMapSVG(liveC, p => S(p, 0), { faint: works }) : null;
+    if (heatC) floor += `<defs>${HEAT_EST_PATTERN}</defs><g class="cut-heat"${clip}${works ? ' opacity=".35"' : ''}>${heatC.floor}${heatC.est}${heatC.scoper}</g>`;
+    else if (mmCut && mmCut.floors.length) {
       for (const flm of mmCut.floors) {
         if (room && flm.roomId && flm.roomId !== room.id && !flm.polygons.some(p => polysOverlap(p, room.poly))) continue;
         const d = flm.polygons.map(p => pathD(p.map(q => S(q, 0)))).join('');
@@ -3756,6 +6060,7 @@ function renderCut(doc, geo, opt = {}) {
     return s + `<path class="cut-top" d="${pathD(poly.map(p => S(p, z1)))}" fill="${T.top}" stroke="${T.top}" stroke-width=".5" stroke-linejoin="round"/>`;
   };
   const hlWall = key && opt.highlight ? opt.highlight : null;
+  const cutLive = !key && moist && room ? liveMoistureOf(doc) : null, rwSide = new Map(rw.map(x => [x.w, x.side]));
   const order = rw.slice().sort((a, b) => depth(lerp(a.w.a, a.w.b, 0.5), 0) - depth(lerp(b.w.a, b.w.b, 0.5), 0));
   for (const { w } of order) {
     const zt = wallZ.get(w), parts = [];
@@ -3771,6 +6076,15 @@ function renderCut(doc, geo, opt = {}) {
     for (const p2 of parts) {
       if (p2.glass) { const a = lerp(w.a, w.b, p2.g.t0), b = lerp(w.a, w.b, p2.g.t1); s += `<path d="${pathD([S(a, p2.glass[0]), S(b, p2.glass[0]), S(b, p2.glass[1]), S(a, p2.glass[1])])}" fill="#d6e4f2" fill-opacity=".75" stroke="${T.edge}" stroke-width="${T.ew}"/>`; }
       s += prism(p2.poly, p2.z0, p2.z1, hl);
+    }
+    // the live moisture model on the face the viewer sees (the room's side), up to the drawn height
+    if (cutLive && !works) {
+      const sd = rwSide.get(w) || 0;
+      if (sd && pr.R(mul(w.n, sd))[1] > 0.05) {
+        const off = mul(w.n, sd * (HW + 0.004));
+        const hf = wallHeatSVG(cutLive, w.id, sd >= 0 ? 'a' : 'b', (a, h) => S(add(add(w.a, mul(w.d, a)), off), h), w.L, zt, { note: false, opacity: 0.3 });
+        if (hf) s += hf.svg.replace('class="elev-heat"', 'class="cut-wall-heat"');
+      }
     }
     s += '</g>';
     info.walls.push({ id: w.id, z: zt, far: zt > ISO_LOW });
@@ -3823,7 +6137,7 @@ function renderCut(doc, geo, opt = {}) {
         for (const hh of hs) for (const f of faint ? [0.12, 0.88, 0.5, 0.3, 0.7] : [0.5, 0.32, 0.68, 0.16, 0.84]) if (hh > 0 && hh < e.H - 0.02) cands.push(SX(FP(e, r.s0 + (r.s1 - r.s0) * f, hh)));
         tagJobs.push({ id: r.x.id, ref: tags.get(r.x.id), cands: cands.length ? cands : [SX(FP(e, (r.s0 + r.s1) / 2, hM / 2))] });
       }
-      if (!film && moist) for (const r of e.sources) { const c = SX(FP(e, r.s, r.h)); s += `<g class="cut-source" data-id="${esc(r.x.id)}">${sourceGlyph(c[0], c[1], 0.4)}</g>`; hits.push({ kind: 'source', id: r.x.id, c, r: 9 }); placer.add(boxAt(c[0], c[1], 14, 14)); }
+      if (!film && moist) for (const r of e.sources) { const c = SX(FP(e, r.s, r.h)); s += `<g class="cut-source" data-id="${esc(r.x.id)}">${sourceGlyph(c[0], c[1], 0.62)}</g>`; hits.push({ kind: 'source', id: r.x.id, c, r: 9 }); placer.add(boxAt(c[0], c[1], 14, 14)); }
       // the wall's name and length along its top edge (exact figures are in the schedules)
       if (opt.dims !== false && !film && e.L >= 0.6) {
         const top = e.cws.some(c => (wallZ.get(c.w) || 0) > ISO_LOW) ? e.H : ISO_LOW, a = SX(FP(e, 0, top)), b = SX(FP(e, e.L, top));
@@ -3864,7 +6178,7 @@ function renderCut(doc, geo, opt = {}) {
   }
   if (!key && !film && moist) for (const x of m.sources) {
     if (!isPt(x.pos) || (geo.wallById.get(x.wallId) && isNum(x.height) && room) || !inRoom(x.pos)) continue;
-    const c = S(x.pos, 0); floorItems += `<g class="cut-source" data-id="${esc(x.id)}">${sourceGlyph(c[0], c[1], 0.42)}</g>`; hits.push({ kind: 'source', id: x.id, c, r: 9 }); placer.add(boxAt(c[0], c[1], 15, 15));
+    const c = S(x.pos, 0); floorItems += `<g class="cut-source" data-id="${esc(x.id)}">${sourceGlyph(c[0], c[1], 0.62)}</g>`; hits.push({ kind: 'source', id: x.id, c, r: 9 }); placer.add(boxAt(c[0], c[1], 15, 15));
   }
   if (key && opt.item) {
     const x = opt.item, w = geo.wallById.get(x.wallId);
@@ -4158,7 +6472,7 @@ function render() {
   if (notes) { renderNotes(); updateChrome(); return; }
   if (report) { updateChrome(); renderReportView(); return; }
   if (st.view === 'plan') {
-    st.plan = renderPlan(vdoc(), st.geo, { markup: st.markup, layers: st.layers });
+    st.plan = renderPlan(vdoc(), st.geo, { markup: st.markup, layers: st.layers, next: true });
     content.innerHTML = st.plan.body;
   } else if (st.elevMode === 'room') {
     // 3D: the house with every wall lowered, or one room's cutaway (view 1 or 2); tap a pin to open it
@@ -4330,6 +6644,7 @@ function hintText() {
     case 'area': if (st.areaMode === 'finish') return 'Tap a room to set its floor finish';
       if (st.areaMode === 'threshold') return st.area.pts.length ? 'Tap the other end of the threshold' : 'Tap a doorway, or both ends of a threshold';
       if (st.areaMode === 'lift') return st.area.pts.length < 3 ? 'Tap the corners of the flooring to lift' : 'Keep tapping corners, then Done';
+      if (MAP_MODES[st.areaMode]) return MAP_MODES[st.areaMode].hint;
       return st.area.wholeRoom ? 'Tap a room to mark all of it' : st.area.pts.length < 3 ? 'Tap the corners of the wet area' : 'Keep tapping corners, then Done';
     case 'removal': return !st.rem.wallId ? 'Tap a wall to cut, or a floor to lift its flooring' : st.rem.firstS != null ? 'Tap the other end of the cut' : 'Drag along the wall to mark the cut, or tap both ends';
     case 'reading': return 'Tap where the reading, moisture line point or photo was taken';
@@ -4394,8 +6709,9 @@ function updateChrome() {
     // one tool for everything drawn on the floor: the wet area, scrub brush, floor finishes, thresholds, flooring to lift
     if (!st.area.pts.length) {
       bar.className = 'nav';
-      for (const [k2, label] of [['wet', 'Wet area'], ['scrub', 'Scrub'], ['finish', 'Floor'], ['threshold', 'Threshold'], ['lift', 'Lift floor']]) btn(label, () => { st.areaMode = k2; st.area = { pts: [], wholeRoom: false }; st.scrub = null; renderOverlay(); updateChrome(); }, st.areaMode === k2 ? 'on' : '').setAttribute('aria-pressed', st.areaMode === k2 ? 'true' : 'false');
+      for (const [k2, label] of [['wet', 'Wet area'], ['scrub', 'Scrub'], ['mwet', 'Map: wet'], ['mdry', 'Map: dry'], ['mstop', 'Map: stop'], ['finish', 'Floor'], ['threshold', 'Threshold'], ['lift', 'Lift floor']]) btn(label, () => { st.areaMode = k2; st.area = { pts: [], wholeRoom: false }; st.scrub = null; renderOverlay(); updateChrome(); }, st.areaMode === k2 ? 'on' : '').setAttribute('aria-pressed', st.areaMode === k2 ? 'true' : 'false');
       if (st.areaMode === 'wet') btn('Whole room', () => { st.area.wholeRoom = !st.area.wholeRoom; st.area.pts = []; renderOverlay(); updateChrome(); }, st.area.wholeRoom ? 'on' : '');
+      if (MAP_MODES[st.areaMode] && mapFixes(st.doc).length) btn('Clear map fixes', () => { commit(d => { d.markup.moistureModel.tweaks = d.markup.moistureModel.tweaks.filter(t => !t || !MAP_FIX_KINDS.has(t.kind)); }); toast('Map fixes cleared: the map follows the readings again'); });
     }
     if (st.area.pts.length) btn('Undo point', () => { st.area.pts.pop(); renderOverlay(); updateChrome(); });
     if (st.area.pts.length && st.areaMode !== 'threshold') btn('Done', finishArea, 'primary', st.area.pts.length < 3);
@@ -4528,8 +6844,8 @@ stage.addEventListener('pointerdown', e => {
   if (st.tool === 'select' || st.tool === 'equip') {
     const h = hitTest(pt, st.tool === 'equip' ? ['equip'] : ['reading', 'equip', 'source']);
     if (h) gesture = { type: 'move', start: sp, hit: h, P0: P, started: false };
-  } else if (st.tool === 'area' && st.areaMode === 'scrub') {
-    const r = clamp(pxToSheet(28) / U, 0.35, 0.65);
+  } else if (st.tool === 'area' && (st.areaMode === 'scrub' || MAP_MODES[st.areaMode])) {
+    const r = MAP_MODES[st.areaMode] ? clamp(pxToSheet(22) / U, 0.2, 0.45) : clamp(pxToSheet(28) / U, 0.35, 0.65);
     st.scrub = { pts: [P.map(v => Math.round(v * 1000) / 1000)], radius: r };
     gesture = { type: 'scrub', start: sp, radius: r };
     renderOverlay();
@@ -4571,9 +6887,39 @@ stage.addEventListener('pointermove', e => {
     renderOverlay();
   }
 });
+/* Moisture map fixes: the assessor's word beats the model and the readings (docs/MOISTURE.md, scoper tweaks).
+   Paint wet or dry with a finger; draw a line where the water stopped. Each is one undoable step. */
+const MAP_MODES = {
+  mwet: { state: 'wet', hint: 'Paint over the floor you found wet · Undo takes it back' },
+  mdry: { state: 'dry', hint: 'Paint over the floor you found dry · Undo takes it back' },
+  mstop: { hint: 'Draw a line where the water stopped (a threshold, a sealed edge)' },
+};
+const MAP_FIX_KINDS = new Set(['brush', 'barrier', 'floorOutline', 'tideLine']);
+function mapFixes(doc) { const mm = doc && doc.markup && doc.markup.moistureModel; return mm && Array.isArray(mm.tweaks) ? mm.tweaks.filter(t => t && MAP_FIX_KINDS.has(t.kind)) : []; }
+function addMapFix(mode, sc) {
+  const r3 = v => Math.round(v * 1000) / 1000;
+  let t;
+  if (mode === 'mstop') {
+    const a = sc.pts[0], b = sc.pts[sc.pts.length - 1];
+    if (dist(a, b) < 0.25) { toast('Draw the line a bit longer'); renderOverlay(); return; }
+    t = { id: newId('k'), kind: 'barrier', points: [a.map(r3), b.map(r3)], at: nowISO() };
+  } else {
+    // thin the stroke to a point every half radius: enough to cover it, small enough to keep plan.json light
+    const pts = [];
+    for (const p of sc.pts) if (!pts.length || dist(p, pts[pts.length - 1]) >= sc.radius * 0.5) pts.push(p.map(r3));
+    t = { id: newId('k'), kind: 'brush', surface: 'floor', state: MAP_MODES[mode].state, radius: r3(sc.radius), points: pts, at: nowISO() };
+  }
+  commit(d => {
+    const mm = d.markup.moistureModel && typeof d.markup.moistureModel === 'object' ? d.markup.moistureModel : (d.markup.moistureModel = { version: 1 });
+    if (!Array.isArray(mm.tweaks)) mm.tweaks = [];
+    mm.tweaks.push(t);
+  });
+  toast(mode === 'mstop' ? 'Spread stops at this line' : `Marked ${MAP_MODES[mode].state} on site: the map follows you here`);
+}
 function finishScrub() {
   const sc = st.scrub; st.scrub = null;
   if (!sc || !sc.pts.length) { renderOverlay(); return; }
+  if (MAP_MODES[st.areaMode]) return addMapFix(st.areaMode, sc);
   const poly = scrubStrokeToPolygon(sc.pts, sc.radius);
   if (!poly || poly.length < 3 || polygonArea(poly) < 0.05) { renderOverlay(); return; }
   const rm = roomAt(st.geo, centroid(poly)) || roomAt(st.geo, sc.pts[0]);
@@ -5182,13 +7528,26 @@ function openSourceSheet(orig, isNew) {
   inp.addEventListener('input', () => ch.set(inp.value));
   const w = st.geo.wallById.get(s.wallId);
   const body = [inp, el('div', { class: 'sh-label', text: 'Common causes' }), ch];
-  let sub = 'Short label shown on the plan';
+  let subtitle = 'Short label shown on the plan';
   if (w) {
     const room = readingRoom(st.geo, st.doc, s, new Map());
-    sub = `On a wall${room ? ' · ' + roomName(room) : ''}${s.source === 'ar' ? ' · logged during scan' : ''}`;
+    subtitle = `On a wall${room ? ' · ' + roomName(room) : ''}${s.source === 'ar' ? ' · logged during scan' : ''}`;
     body.push(heightControls(s), el('div', { class: 'note', text: 'With a height, the source is also drawn on this wall\'s elevation.' }));
+    // where the water came out: the moisture map spreads it from here (side a = the wall's +normal side)
+    const mid = lerp(w.a, w.b, 0.5), ra = roomAt(st.geo, add(mid, mul(w.n, 0.25))), rb = roomAt(st.geo, sub(mid, mul(w.n, 0.25)));
+    const cur = s.placement === 'floor' ? 'floor' : s.side === 'cavity' || s.side == null ? 'cavity' : (s.side === 'a' || s.side === 1 || s.side === '+1') ? 'a' : 'b';
+    const opts = [{ label: 'Inside the wall', value: 'cavity' }];
+    if (ra) opts.push({ label: 'Onto the ' + roomName(ra).toLowerCase() + ' side', value: 'a' });
+    if (rb) opts.push({ label: 'Onto the ' + roomName(rb).toLowerCase() + ' side', value: 'b' });
+    opts.push({ label: 'Onto the floor', value: 'floor' });
+    body.push(el('div', { class: 'sh-label', text: 'Where the water came out' }), chips(opts, cur, v => {
+      delete s.placement;
+      if (v === 'floor') { s.placement = 'floor'; delete s.side; } else s.side = v === 'cavity' ? 'cavity' : v === 'a' ? 1 : -1;
+    }));
   }
-  openSheet('Water source', sub, body, {
+  const INT = [['Let the readings decide', ''], ['Light', 'light'], ['Moderate', 'moderate'], ['Heavy', 'heavy'], ['Severe', 'severe']];
+  body.push(el('div', { class: 'sh-label', text: 'How much water' }), chips(INT.map(([label, value]) => ({ label, value })), typeof s.intensity === 'string' ? s.intensity : '', v => { if (v) s.intensity = v; else delete s.intensity; }));
+  openSheet('Water source', subtitle, body, {
     selected: isNew ? null : { kind: 'source', id: s.id }, draft: isNew ? s : null,
     onDone: () => {
       s.label = inp.value.trim();
@@ -7248,13 +9607,14 @@ function buildReport(baseDoc, geo, host, vid, kind) {
     const b = page(kind, id); b.append(frag(`<h1>${esc(title)}</h1>`)); return b;
   };
   /* Table rows across pages, repeating the header. */
-  const flowTable = (kind, title, lede, headHTML, rows, footHTML, id, join) => {
+  const flowTable = (kind, title, lede, headHTML, rows, footHTML, id, join, cls) => {
     let body, tbody;
     const start = first => {
       if (first) body = startSection(kind, title, id, join);
       else { body = page(kind); body.append(frag(`<h1>${esc(title)} <span class="rp-cont">(continued)</span></h1>`)); }
       if (first && lede) body.append(frag(`<p class="rp-lede">${lede}</p>`));
-      const t = frag(`<table><thead>${headHTML}</thead><tbody></tbody></table>`);
+      // the table's class is set before measuring, so the page breaks are made with its final style
+      const t = frag(`<table${cls ? ` class="${cls}"` : ''}><thead>${headHTML}</thead><tbody></tbody></table>`);
       body.append(t); tbody = t.querySelector('tbody');
     };
     start(true);
@@ -8064,8 +10424,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
       return `<tr><td>${t == null ? '—' : esc((days.size > 1 ? fmtDay(t).replace(/^\w+,?\s*/, '') + ' ' : '') + fmtClock(t))}</td><td>${n.source === 'typed' ? '' : micSVG(9)}</td><td>${txt ? esc(txt) : '<i>Not transcribed</i>'}${n.edited ? ' <span class="rp-cont">(corrected)</span>' : ''}</td></tr>`;
     });
     const zone = timeZoneName(), t0 = timeOf(notes.find(n => timeOf(n.t) != null)?.t);
-    const body = flowTable('notes', 'Site notes', `Spoken during the inspection and transcribed on the device, word for word${notes.some(n => n.edited) ? ' (corrections marked)' : ''}. Times are local${zone ? ', ' + esc(zone.replace(/_/g, ' ')) : ''} (${esc(utcOffset(t0 ?? Date.now()))}).`, '', rows, '', 'p-notes', 170);
-    body.querySelectorAll('table').forEach(t => t.classList.add('rp-notes'));
+    flowTable('notes', 'Site notes', `Spoken during the inspection and transcribed on the device, word for word${notes.some(n => n.edited) ? ' (corrections marked)' : ''}. Times are local${zone ? ', ' + esc(zone.replace(/_/g, ' ')) : ''} (${esc(utcOffset(t0 ?? Date.now()))}).`, '', rows, '', 'p-notes', 170, 'rp-notes');
   }
 
   /* 10. method and limitations */
@@ -8650,7 +11009,7 @@ window.SecureScan = {
     sheetSize() { const sh = currentSheet(); return sh ? [sh.W, sh.H] : null; },
     scopeSheetHTML() { return buildScopeSheet(vdoc(), st.geo); },
     elevationSVG() { const D = vdoc(), e = elevationList(st.geo, D, new Map()); const s = renderElevationSheet(D, st.geo, e); return svgDoc(s.body, s.W, s.H); },
-    planSVG(markup) { const s = renderPlan(vdoc(), st.geo, { markup, layers: ALL_LAYERS }); return svgDoc(s.body, s.W, s.H); },
+    planSVG(markup, more) { const s = renderPlan(vdoc(), st.geo, { markup, layers: ALL_LAYERS, ...(more || {}) }); return svgDoc(s.body, s.W, s.H); },
     async packFiles(mode) {
       const files = await buildPack(mode, () => {});
       return files.map(f => ({ filename: f.filename, mime: f.mime, base64: f.base64 || bytesBase64(f.bytes) }));

@@ -153,6 +153,11 @@ final class CaptureHUDModel: ObservableObject {
     @Published var model: MoistureSolve?
     /// Its wash, edges and hints as world marks.
     @Published var modelMarks: [OverlayMark] = []
+    /// The moisture map's spill: when it started playing out from the leak, and which leak it was for.
+    var spillStart: Double? = nil
+    var spillLeakKey = ""
+    /// "Where the water went" is open over the camera (tap the model chip).
+    @Published var showStory = false
     /// Moisture > Adjust: brush, tide line, "no spread past here".
     @Published var adjusting = false
     @Published var adjustTool: LiveTweak.Kind = .wet

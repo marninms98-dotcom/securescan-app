@@ -218,7 +218,7 @@ async function checkRendering(page, doc, name) {
   });
   await test('small sample: legend lists only what is used', async () => {
     const syms = await page.$$eval('#content .legend-row', els => els.map(e => e.dataset.sym));
-    for (const s of ['source', 'affected', 'removal', 'dry', 'elevated', 'wet', 'ref', 'mark', 'photo', 'elev', 'wetzone']) assert.ok(syms.includes(s), 'legend has ' + s);
+    for (const s of ['source', 'affected', 'removal', 'dry', 'elevated', 'wet', 'ref', 'mark', 'photo', 'elev', 'heat']) assert.ok(syms.includes(s), 'legend has ' + s);   // the live heat map (a gradient, no hatch) replaces the old wet-zone swatch
     await load(page, { ...SINGLE, markup: { ...SINGLE.markup, readings: SINGLE.markup.readings.filter(r => kindOf(r) === 'reading' && r.value >= 20) } });
     const syms2 = await page.$$eval('#content .legend-row', els => els.map(e => e.dataset.sym));
     for (const s of ['dry', 'elevated', 'ref', 'mark', 'photo']) assert.ok(!syms2.includes(s), 'legend omits unused ' + s);
@@ -1000,10 +1000,11 @@ async function checkRendering(page, doc, name) {
     assert.ok(html.startsWith('<!DOCTYPE html>') && html.includes('@page{size:595px 842px;margin:0}'));
     assert.ok(!/<script|https?:\/\/(?!www\.w3\.org)|\sstyle="/.test(html), 'self-contained, no scripts, no inline styles');
     const r = await checkReport(html, links, 'small');
-    assert.deepStrictEqual(r.info.map(p => p.kind), ['cover', 'summary', 'plan', 'overview', 'room', 'room', 'room', 'elev', 'elev', 'table', 'notes']);
+    // the site notes join the readings table's page (their table style is set before the page is measured)
+    assert.deepStrictEqual(r.info.map(p => p.kind), ['cover', 'summary', 'plan', 'overview', 'room', 'room', 'room', 'elev', 'elev', 'table', 'method']);
     // short sections continue on the page before them when they fit
     assert.ok(await r.q.$eval('#p-removals', e => e.closest('.rp-page').classList.contains('rp-table')), 'removal schedule under the readings table');
-    assert.ok(await r.q.$eval('#p-method', e => e.closest('.rp-page').classList.contains('rp-notes')), 'method under the site notes');
+    assert.ok(await r.q.$eval('#p-notes', e => e.closest('.rp-page').classList.contains('rp-table')), 'site notes under the readings table');
     assert.ok(r.annots >= links.links.length, `PDF has link annotations (${r.annots} for ${links.links.length} links)`);
     console.log(`       small: ${r.info.length} pages, ${links.links.length} links, ${r.annots} PDF link annotations`);
     // every pin on the plan page: exactly one link, and its target exists
@@ -1967,7 +1968,7 @@ async function checkRendering(page, doc, name) {
     const hash = t => `'sha256-${crypto.createHash('sha256').update(t, 'utf8').digest('base64')}'`;
     const scripts = [...html.matchAll(/^<script(?![^>]*type="application\/json")[^>]*>([\s\S]*?)^<\/script>/gm)].map(m => hash(m[1]));
     const styles = [...html.matchAll(/^<style[^>]*>([\s\S]*?)^<\/style>/gm)].map(m => hash(m[1]));
-    assert.strictEqual(scripts.length, 2); assert.strictEqual(styles.length, 3);
+    assert.strictEqual(scripts.length, 3); assert.strictEqual(styles.length, 3);
     const csp = `default-src 'none'; script-src ${scripts.join(' ')}; style-src ${styles.join(' ')}; img-src data: blob:`;
     const file = path.join(OUT, 'csp-editor.html');
     fs.writeFileSync(file, html.replace('<meta charset="utf-8">', `<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${csp}">`));
@@ -2283,13 +2284,22 @@ async function checkRendering(page, doc, name) {
     };
     await load(v2, doc);
     const planSvg = await v2.evaluate(() => SecureScan.debug.planSVG(true));
-    assert.ok(planSvg.includes('class="moisture-model"') && planSvg.includes('fill-rule="evenodd"'), 'plan renders moistureModel with dry-island evenodd');
+    // with readings or a source the plan draws the live heat map from the readings; the saved outline is the fallback
+    const hasInputs = (doc.markup.sources || []).length > 0 || (doc.markup.readings || []).some(r => Number.isFinite(r.value));
+    assert.ok(planSvg.includes(hasInputs ? 'class="heat-map"' : 'class="moisture-model"'), 'plan renders the moisture picture');
+    {
+      const bare = clone(doc); bare.markup.sources = []; bare.markup.readings = [];
+      await load(v2, bare);
+      const svg = await v2.evaluate(() => SecureScan.debug.planSVG(true));
+      assert.ok(svg.includes('class="moisture-model"') && svg.includes('fill-rule="evenodd"'), 'no readings: plan renders saved moistureModel with dry-island evenodd');
+      await load(v2, doc);
+    }
     const elevSvg = await v2.evaluate(() => SecureScan.debug.elevationSVG());
-    assert.ok(elevSvg.includes('class="elev-model-tide"'), 'elevation renders moistureModel tideLine');
+    assert.ok(elevSvg.includes(hasInputs ? 'class="elev-heat"' : 'class="elev-model-tide"'), 'elevation renders the moisture picture');
     const net = await v2.evaluate(rid => SecureScan.debug.roomNet(rid, 'pins', 800, 700), r0.id);
     assert.ok(net && net.svg.includes('net-moisture-model'), 'unfolded room net renders moistureModel');
     const cut = await v2.evaluate(() => SecureScan.debug.cut({ W: 700, H: 480 }));
-    assert.ok(cut.svg.includes('cut-moisture-model'), '3D cutaway renders moistureModel');
+    assert.ok(cut.svg.includes(hasInputs ? 'cut-heat' : 'cut-moisture-model'), '3D cutaway renders the moisture picture');
     const repHtml = await v2.evaluate(() => SecureScan.reportHTML('initial'));
     assert.ok(repHtml.includes('class="rp-mmodel"') && repHtml.includes('4.2 m²') && repHtml.includes('Check cavity behind shared laundry wall'), 'report renders moisture spread summary box');
     const md = await v2.evaluate(() => SecureScan.summaryMarkdown());

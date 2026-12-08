@@ -93,6 +93,8 @@ struct MoistSourceHint: Equatable {
     var height: Double?
     var improvement: Double      // 0…1: how much of the misfit a source here explains
     var message: String
+    /// Within 1 m of a marked source: the readings are wetter than the model expects there, not a second source.
+    var nearSource: Bool = false
 }
 
 struct MoistFitReport: Equatable {
@@ -150,8 +152,8 @@ final class MoistResult {
         return grid.wallCell(wall: wi, side: side, along: along, height: height).map { wetness[$0] }
     }
 
-    /// The fitted physics said "unexplained" for some readings: a second source is likely.
-    var secondSourceLikely: Bool { !hints.isEmpty }
+    /// The fitted physics said "unexplained" for some readings away from every marked source: a second source is likely.
+    var secondSourceLikely: Bool { hints.contains { !$0.nearSource } }
 }
 
 enum MoistModel {
@@ -200,7 +202,13 @@ enum MoistModel {
     static func location(_ input: MoistInput, source s: MoistSource, profile: MoistSourceProfile) -> MoistLocation? {
         var placement = profile.placement
         if s.onFloor { placement = .floor }
-        if let side = s.side { placement = side == .cavity ? .cavity : .face }
+        // A leak in or on a wall usually wets both sides of it: a wall leak goes into the cavity and the readings
+        // on each side decide how much that side got. A face side holds only when the scoper set it in the source
+        // sheet, or for water that runs down one face (roof, window). Same rule as web/moisture-engine.js.
+        let wallMounted = s.wallId != nil && !s.onFloor && (s.height ?? 1) > 0.08
+        if wallMounted && placement == .floor && s.type == .unknown { placement = .cavity }
+        if s.side == .cavity { placement = .cavity }
+        else if s.side != nil && (s.sideFixed || placement == .face) { placement = .face }
         if let wid = s.wallId, let wi = input.walls.firstIndex(where: { $0.id == wid }), placement != .floor {
             let w = input.walls[wi]
             let along = min(max(0, w.along(s.pos)), w.length)
@@ -231,7 +239,7 @@ enum MoistModel {
                 if let ty = t.sourceType, let st = MoistSourceType(rawValue: ty) { s.type = st }
                 if let p = t.placement?.lowercased() {
                     if p == "floor" { s.onFloor = true; s.side = nil }
-                    else if let side = MoistSide(rawValue: p) { s.side = side; s.onFloor = false }
+                    else if let side = MoistSide(rawValue: p) { s.side = side; s.onFloor = false; s.sideFixed = true }
                 }
             }
             let prof = MoistSourceProfiles.profile(s.type)
@@ -247,6 +255,9 @@ enum MoistModel {
         let wd = MoistScale.dampLevel, ww = MoistScale.wetLevel
         for (i, r) in input.readings.enumerated() {
             let loc = location(input, reading: r)
+            // The model covers the bottom maxWallHeight of a wall. A reading above it is shown on the plan
+            // and the elevation but is not put into the model (it would land on the top row).
+            if loc.surface != .floor && loc.height > input.options.maxWallHeight + 0.05 { continue }
             switch r.kind {
             case .reading:
                 guard let v = r.value else { continue }
@@ -512,7 +523,7 @@ enum MoistModel {
             checks.append(MoistReadingCheck(readingId: r.id, n: r.n, measured: st, measuredWetness: wm, physics: w, explained: ok))
             if !ok && st != .dry { unexplained.append(ci) }
         }
-        let hints = secondSources(input, problem: PC, best: best, params: params, volumes: vols, unexplained: unexplained, scale: scale)
+        let hints = secondSources(input, problem: PC, best: best, params: params, volumes: vols, unexplained: unexplained, scale: scale, sources: sources)
         let tHints = Date()
 
         // Fine solve with constraints.
@@ -542,6 +553,9 @@ enum MoistModel {
         let solved = MoistSolver.solve(g, kF, pin: pin, lo: lo, hi: hi, initial: initial, active: act,
                                        maxIterations: opt.maxIterations, tolerance: 5e-4)
         var w = solved.w
+
+        // Floor readings take over the floor around them (docs/MOISTURE.md, "Readings correct their surroundings").
+        if opt.residualLength > 0 { correctFloor(g, cons, readingCells: readingCells, w: &w, lo: lo, hi: hi, length: opt.residualLength, free: initial) }
 
         // Pull cells near each reading into agreement with it, and mark them measured.
         let R = max(0.05, opt.readingRadius)
@@ -578,6 +592,47 @@ enum MoistModel {
         return result
     }
 
+    /// Each floor cell blends the floor readings' values (Gaussian weights of `length`, walked through the floor's
+    /// own links so nothing crosses a wall, cut at 2.5 x length) with the physics; the readings' share is their
+    /// coverage 1 - prod(1 - g_k). Wall faces keep their physics (capillary rise makes them steep up the wall).
+    static func correctFloor(_ g: MoistGrid, _ cons: [MoistConstraint], readingCells: [(ci: Int, cell: Int)], w: inout [Double],
+                             lo: [Double], hi: [Double], length L: Double, free: [Double]) {
+        let n = g.count
+        var sumG = Array(repeating: 0.0, count: n), sumGV = Array(repeating: 0.0, count: n), miss = Array(repeating: 1.0, count: n)
+        var seen = Array(repeating: -1, count: n)
+        let phys = w
+        let cut = 2.5 * L
+        for (k, rc) in readingCells.enumerated() {
+            let c = cons[rc.ci]
+            guard case .reading = c.origin, g.cells[rc.cell].surface == .floor else { continue }
+            // the solve pinned the reading's own cell, so ask the unpinned fit what the physics said there
+            let here = max(phys[rc.cell], free[rc.cell])
+            let v = c.target.map { min(max($0, c.lo), c.hi) } ?? min(max(here, c.lo), c.hi)
+            let p0 = g.cells[rc.cell].pos
+            var queue = [rc.cell]
+            seen[rc.cell] = k
+            var head = 0
+            while head < queue.count {
+                let i = queue[head]; head += 1
+                let d = simd_length(g.cells[i].pos - p0)
+                let gk = exp(-(d / L) * (d / L))
+                // drier than the model: scale the model down around it; wetter: pull towards its value
+                let vi = (here > v && here > 1e-6) ? phys[i] * (v / here) : v
+                sumG[i] += gk; sumGV[i] += gk * vi; miss[i] *= 1 - gk
+                for q in g.inStart[i]..<g.inStart[i + 1] {
+                    let j = g.inFrom[q]
+                    guard seen[j] != k, g.cells[j].surface == .floor, simd_length(g.cells[j].pos - p0) <= cut else { continue }
+                    seen[j] = k
+                    queue.append(j)
+                }
+            }
+        }
+        for i in 0..<n where sumG[i] > 1e-6 {
+            let a = 1 - miss[i]
+            w[i] = min(max(a * (sumGV[i] / sumG[i]) + (1 - a) * phys[i], lo[i]), hi[i])
+        }
+    }
+
     /// Writes the scoper's hard constraints into lo / hi; returns the cells touched (in index order).
     static func applyScoper(_ g: MoistGrid, _ cons: [MoistConstraint], lo: inout [Double], hi: inout [Double], prov: inout [MoistProvenance]) -> [Int] {
         var touched = Array(repeating: false, count: g.count)
@@ -608,8 +663,20 @@ enum MoistModel {
 
     // MARK: Second source
 
+    /// True when `loc` is within 1 m of a marked source on the same wall (either face or inside it), or on the floor.
+    static func nearMarkedSource(_ loc: MoistLocation, _ sources: [MoistResolvedSource]) -> Bool {
+        sources.contains { s in
+            guard let l = s.loc else { return false }
+            if loc.wall >= 0 && l.wall == loc.wall {
+                let da = l.along - loc.along, dz = l.height - loc.height
+                return (da * da + dz * dz).squareRoot() <= 1.0
+            }
+            return simd_length(l.pos - loc.pos) <= 1.0
+        }
+    }
+
     static func secondSources(_ input: MoistInput, problem P: Problem, best: Evaluation, params: MoistParams, volumes: [Double],
-                              unexplained: [Int], scale: MoistScale) -> [MoistSourceHint] {
+                              unexplained: [Int], scale: MoistScale, sources: [MoistResolvedSource] = []) -> [MoistSourceHint] {
         guard !unexplained.isEmpty else { return [] }
         // Strongest first, then cluster within 1.5 m.
         let sorted = unexplained.sorted { a, b in
@@ -660,15 +727,27 @@ enum MoistModel {
             if seed.wall >= 0 {
                 let w = input.walls[seed.wall]
                 wallId = w.id; along = loc.along; height = loc.height
-                where_ += String(format: ", inside wall %@ about %.1f m along", w.id, loc.along)
+                // name the wall by the rooms either side of it, as the scoper sees it (same words as the web engine)
+                func nm(_ k: Int) -> String? { k >= 0 ? (input.rooms[k].name.isEmpty ? input.rooms[k].id : input.rooms[k].name) : nil }
+                let p = w.point(along: loc.along)
+                let ra = nm(roomIndex(input, at: p + w.normal * 0.15)), rb = nm(roomIndex(input, at: p - w.normal * 0.15))
+                let wallName: String
+                if let a = ra, let b = rb, a != b { wallName = "the wall between \(a) and \(b)" }
+                else if let r = ra ?? rb ?? roomName { wallName = "the \(r) wall" }
+                else { wallName = "the wall" }
+                where_ = (loc.surface == .cavity ? "inside " : "on ") + wallName + String(format: ", low down, about %.1f m along it (marked on the drawing)", loc.along)
             }
-            let subject = names.count == 1 ? "Reading \(names[0]) is" : "Readings \(names.joined(separator: ", ")) are"
+            let sortedNames = names.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }
+            let subject = names.count == 1 ? "Reading \(names[0]) is" : "Readings \(sortedNames.joined(separator: ", ")) are"
+            let nearSource = nearMarkedSource(seed, sources)
             let msg = input.sources.isEmpty
                 ? "No water source is marked, but \(subject.lowercased()) wet. A source is likely \(where_)."
-                : "\(subject) wetter than the marked source\(input.sources.count == 1 ? "" : "s") can explain. A second source is likely \(where_). Check plumbing, seals and anything above this spot."
+                : nearSource
+                    ? "\(subject) wetter than the model expects this close to the marked source. The leak probably wet the lining directly, or it is bigger than usual. The readings are used as measured."
+                    : "\(subject) wetter than the marked source\(input.sources.count == 1 ? "" : "s") can explain. A second source is likely \(where_). Check plumbing, seals and anything above this spot."
             hints.append(MoistSourceHint(readingIds: ids, surface: loc.surface, roomId: roomIdx >= 0 ? input.rooms[roomIdx].id : nil,
                                          wallId: wallId, side: loc.side, pos: loc.pos, along: along, height: height,
-                                         improvement: improvement, message: msg))
+                                         improvement: improvement, message: msg, nearSource: nearSource))
         }
         return hints
     }

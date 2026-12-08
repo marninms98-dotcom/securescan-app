@@ -168,6 +168,21 @@ struct MoistureDraw: Equatable {
     var faces: [Face] = []
     var floors: [Floor] = []
     var hints: [Hint] = []
+    /// "Measure here next": where one more reading would teach the map the most (nil: nothing to suggest).
+    var next: Hint? = nil
+    /// The map as it is drawn: 3 cm blocks fading from the leak (MoistureBlocks.swift).
+    var blocks: [MoistBlockLayer] = []
+    /// Where the water comes from and where it comes out, for the flow down the wall.
+    struct Leak: Equatable {
+        var sourceId: String
+        var pos: MoistVec
+        var height: Double
+        var wallId: String?
+        /// The faces it shows on: both for a leak inside the wall, one for a leak on a face, none on the floor.
+        var faces: [MoistSide]
+        var along: Double
+    }
+    var leaks: [Leak] = []
 
     static let provenances: [MoistProvenance] = [.measured, .estimated, .scoper]
 
@@ -242,8 +257,18 @@ struct MoistureDraw: Equatable {
             }
             out.floors.append(Floor(roomId: room.id, areas: areas, edges: edges))
         }
-        out.hints = r.hints.map { h in
+        out.hints = r.hints.filter { !$0.nearSource }.map { h in
             Hint(pos: h.pos, height: h.height ?? 0, wallId: h.wallId, side: h.side, message: h.message)
+        }
+        if let n = r.nextReading() {
+            out.next = Hint(pos: n.pos, height: n.height, wallId: n.wallId, side: n.side, message: n.message)
+        }
+        out.blocks = MoistBlocks.build(r)
+        for s in r.sources {
+            guard let loc = s.loc else { continue }
+            let wall = loc.wall >= 0 && loc.wall < r.input.walls.count ? r.input.walls[loc.wall] : nil
+            let faces: [MoistSide] = loc.surface == .cavity ? [.a, .b] : loc.surface == .face ? [loc.side ?? .a] : []
+            out.leaks.append(Leak(sourceId: s.source.id, pos: loc.pos, height: loc.height, wallId: wall?.id, faces: faces, along: loc.along))
         }
         return out
     }
@@ -318,10 +343,12 @@ final class MoistureSolve {
     let inputsHash: String
     let cellSize: Double
     let millis: Double
+    /// "Where the water went" in plain words (MoistureStory.swift).
+    let story: [String]
 
-    init(result: MoistResult, report: MoistReport, draw: MoistureDraw, inputsHash: String, cellSize: Double, millis: Double) {
+    init(result: MoistResult, report: MoistReport, draw: MoistureDraw, inputsHash: String, cellSize: Double, millis: Double, story: [String] = []) {
         self.result = result; self.report = report; self.draw = draw; self.inputsHash = inputsHash
-        self.cellSize = cellSize; self.millis = millis
+        self.cellSize = cellSize; self.millis = millis; self.story = story
     }
 
     /// Solve a plan (pure; call off the main thread).
@@ -332,7 +359,7 @@ final class MoistureSolve {
         let rep = r.report()
         let d = MoistureDraw.build(r)
         return MoistureSolve(result: r, report: rep, draw: d, inputsHash: MoisturePlan.inputsHash(input), cellSize: options.cellSize,
-                             millis: Date().timeIntervalSince(t0) * 1000)
+                             millis: Date().timeIntervalSince(t0) * 1000, story: r.story())
     }
 
     var readingCount: Int { result.input.readings.filter { $0.kind == .reading }.count }
@@ -420,7 +447,7 @@ enum MoistureWords {
     }
 
     static func state(_ s: MoistureSolve) -> State {
-        if !s.result.hints.isEmpty { return State(text: "Another source likely — look here", secondSource: true) }
+        if s.result.secondSourceLikely { return State(text: "Another source likely — look here", secondSource: true) }
         let n = s.readingCount
         let readings = n == 1 ? "1 reading" : "\(n) readings"
         if s.result.sources.isEmpty && n == 0 { return State(text: "Model · mark a source or take readings", secondSource: false) }
@@ -496,52 +523,68 @@ enum MoistureMarks {
 
     /// The model's wet areas and edges as world marks (faces 1 cm off their side of the wall,
     /// floors just above the floor), and the second-source hints.
-    static func marks(_ d: MoistureDraw, world: CaptureWorld) -> [OverlayMark] {
+    static func marks(_ d: MoistureDraw, world: CaptureWorld, spillStart: Double? = nil) -> [OverlayMark] {
         let fy = world.floorY ?? 0
         var out: [OverlayMark] = []
-        func provName(_ p: MoistProvenance) -> String { p.rawValue }
-        for f in d.faces {
-            guard let w = world.wall(f.wallId), w.length > 1e-6 else { continue }
-            let side = f.side == .b ? WallSide.b : WallSide.a
-            func facePt(_ q: MoistVec, _ off: Double) -> WorldVec {
-                WallSide.facePoint(w, t: q.x / w.length, height: q.y, floorY: fy, side: side, offset: off)
+        // The blocks: one mark per surface and wetness step, each block's 4 corners inset a little
+        // so the blocks read as blocks; faces 1.2 cm off their side of the wall, floors just above it.
+        for layer in d.blocks {
+            let corner: (MoistVec) -> WorldVec
+            let key: String
+            var wallId: String? = nil, side: String? = nil
+            switch layer.surface {
+            case .floor(let roomId):
+                key = "fl-\(roomId ?? "none")"
+                corner = { WorldVec($0.x, fy + 0.006, $0.y) }
+            case .face(let wid, let sd):
+                guard let w = world.wall(wid), w.length > 1e-6 else { continue }
+                let ws = sd == .b ? WallSide.b : WallSide.a
+                key = "fc-\(wid)-\(ws)"
+                wallId = wid; side = ws
+                corner = { WallSide.facePoint(w, t: $0.x / w.length, height: $0.y, floorY: fy, side: ws, offset: 0.012) }
             }
-            for a in f.areas {
-                for (k, loop) in a.loops.enumerated() {
-                    var m = OverlayMark(id: "\(prefix)fa-\(f.wallId)-\(side)-\(a.provenance.rawValue)-\(k)", style: .modelArea(provName(a.provenance)),
-                                        points: loop.map { facePt($0, 0.012) })
-                    m.wallId = f.wallId; m.side = side
-                    out.append(m)
-                }
+            var pts: [Int: [WorldVec]] = [:], trav: [Int: [Double]] = [:]
+            for b in layer.blocks {
+                let i0 = b.size * 0.07, i1 = b.size * 0.93
+                let o = b.origin
+                pts[b.level, default: []] += [o + MoistVec(i0, i0), o + MoistVec(i1, i0), o + MoistVec(i1, i1), o + MoistVec(i0, i1)].map(corner)
+                trav[b.level, default: []].append(b.travel)
             }
-            for (k, e) in f.edges.enumerated() {
-                var m = OverlayMark(id: "\(prefix)fe-\(f.wallId)-\(side)-\(k)", style: .modelEdge(provName(e.provenance)), points: e.points.map { facePt($0, 0.014) })
-                m.wallId = f.wallId; m.side = side
+            for level in pts.keys.sorted() {
+                var m = OverlayMark(id: "\(prefix)bk-\(key)-\(level)", style: .modelBlocks(level), points: pts[level] ?? [])
+                m.travel = trav[level]
+                m.spillStart = spillStart
+                m.wallId = wallId; m.side = side
                 out.append(m)
             }
         }
-        for f in d.floors {
-            for a in f.areas {
-                for (k, loop) in a.loops.enumerated() {
-                    out.append(OverlayMark(id: "\(prefix)la-\(f.roomId)-\(a.provenance.rawValue)-\(k)", style: .modelArea(provName(a.provenance)),
-                                           points: loop.map { WorldVec($0.x, fy + 0.006, $0.y) }))
+        // The water running inside the wall from the leak to the floor, on each face it shows on.
+        for (k, l) in d.leaks.enumerated() {
+            if let wid = l.wallId, let w = world.wall(wid), w.length > 1e-6 {
+                for sd in l.faces {
+                    let ws = sd == .b ? WallSide.b : WallSide.a
+                    let t = min(1, max(0, l.along / w.length))
+                    var m = OverlayMark(id: "\(prefix)flow-\(k)-\(ws)", style: .modelFlow,
+                                        points: [WallSide.facePoint(w, t: t, height: max(0.02, l.height), floorY: fy, side: ws, offset: 0.014),
+                                                 WallSide.facePoint(w, t: t, height: 0, floorY: fy, side: ws, offset: 0.06)])
+                    m.wallId = wid; m.side = ws
+                    out.append(m)
                 }
-            }
-            for (k, e) in f.edges.enumerated() {
-                out.append(OverlayMark(id: "\(prefix)le-\(f.roomId)-\(k)", style: .modelEdge(provName(e.provenance)),
-                                       points: e.points.map { WorldVec($0.x, fy + 0.008, $0.y) }))
+            } else if l.wallId == nil {
+                out.append(OverlayMark(id: "\(prefix)flow-\(k)", style: .modelFlow, points: [WorldVec(l.pos.x, fy, l.pos.y)]))
             }
         }
         for (k, h) in d.hints.enumerated() {
             out.append(hintMark(h, index: k, world: world))
         }
+        if let n = d.next { out.append(hintMark(n, index: 0, world: world, id: "next", tag: "Measure here next")) }
         return out
     }
 
-    static func hintMark(_ h: MoistureDraw.Hint, index k: Int, world: CaptureWorld) -> OverlayMark {
+    static func hintMark(_ h: MoistureDraw.Hint, index k: Int, world: CaptureWorld, id: String = "hint", tag: String = "Look here") -> OverlayMark {
         let fy = world.floorY ?? 0
         var p = WorldVec(h.pos.x, fy + max(0.02, h.height), h.pos.y)
-        var m = OverlayMark(id: "\(prefix)hint-\(k)", style: .modelHint, points: [p], tag: "Look here")
+        var m = OverlayMark(id: "\(prefix)\(id)-\(k)", style: .modelHint, points: [p], tag: tag)
         if let w = world.wall(h.wallId) {
             let t = PlanBuilder.projectParam(PlanVec(h.pos.x, h.pos.y), w.a, w.b)
             let side = h.side == .b ? WallSide.b : (h.side == .cavity ? WallSide.cavity : WallSide.a)

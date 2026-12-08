@@ -45,7 +45,13 @@ extension CaptureHUDModel {
 
     func apply(_ s: MoistureSolve) {
         model = s
-        modelMarks = MoistureMarks.marks(s.draw, world: engine.world)
+        // The spill plays out from the leak when the leak is new or has moved (not on every reading).
+        let leakKey = s.draw.leaks.map { "\($0.sourceId)@\(Int($0.pos.x * 20)),\(Int($0.pos.y * 20)),\(Int($0.height * 20)),\($0.faces.count)" }.joined(separator: "|")
+        if leakKey != spillLeakKey {
+            spillLeakKey = leakKey
+            spillStart = leakKey.isEmpty ? nil : Date().timeIntervalSinceReferenceDate
+        }
+        modelMarks = MoistureMarks.marks(s.draw, world: engine.world, spillStart: spillStart)
         offerModelSuggestion()
     }
 
@@ -59,8 +65,18 @@ extension CaptureHUDModel {
         return m.words
     }
 
+    /// "Use this": mark the leak where the readings point (the model's hint), as a suspected source,
+    /// inside the wall when the hint is on one. The map re-solves from it and the spill plays out.
+    func useFoundSource() {
+        guard let p = modelHintPoint, let base = engine.shot(photo: false) else { return }
+        let hint = modelMarks.first { $0.style == .modelHint && $0.id.hasPrefix(MoistureMarks.prefix + "hint") }
+        let inWall = hint?.wallId != nil
+        persist(.source(base.aimed(at: p), cause: "Unknown", note: "Found from the readings", confirmed: false, inside: inWall))
+        showToast("Leak marked where the readings point")
+    }
+
     /// The second source's spot, for the chip's arrow.
-    var modelHintPoint: WorldVec? { modelMarks.first { $0.style == .modelHint }?.points.first }
+    var modelHintPoint: WorldVec? { modelMarks.first { $0.style == .modelHint && $0.id.hasPrefix(MoistureMarks.prefix + "hint") }?.points.first }
 
     // MARK: Suggestions
 
