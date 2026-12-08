@@ -50,6 +50,36 @@ button:disabled { opacity: .4; cursor: default; }
 body.embedded #stage #hint { top: auto; bottom: 66px; }     /* embedded: above the action buttons, clear of the drawing's title */
 #visit-chip { position: absolute; left: 8px; top: 8px; min-height: 44px; max-width: calc(100% - 16px); padding: 0 14px 0 12px; border: 0; border-radius: 22px;
   background: rgba(21, 23, 28, .86); color: #fff; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* setup visit (v1.8) */
+#setup-cta { position: absolute; right: 12px; bottom: 14px; min-height: 48px; padding: 0 18px; border: 0; border-radius: 24px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 700; box-shadow: 0 2px 10px rgba(0,0,0,.28); }
+#sheet.su { max-height: 88vh; }
+.su-step { border-top: 1px solid #eef0f3; padding: 12px 0 6px; }
+.su-head { display: flex; gap: 12px; align-items: flex-start; }
+.su-head b { display: block; font-size: 16px; }
+.su-head small { display: block; color: #6a7080; font-size: 13px; margin-top: 2px; }
+.su-tick { flex: none; width: 26px; height: 26px; border-radius: 13px; border: 2px solid #c9ced8; display: flex; align-items: center; justify-content: center; font-weight: 800; color: #fff; font-size: 15px; }
+.su-tick.on { background: #2e8b57; border-color: #2e8b57; }
+.su-photos { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 0 38px; }
+.su-photos img { width: 84px; height: 84px; object-fit: cover; border-radius: 10px; border: 1px solid #e1e4ea; flex: none; }
+.su-step .actions { padding-left: 38px; justify-content: flex-start; }
+.su-step > .note, .su-step > .chips, .su-step > .toggle { margin-left: 38px; }
+.su-unit { display: flex; align-items: center; gap: 10px; padding: 8px 0 8px 38px; }
+.su-unit img, .su-code { width: 52px; height: 52px; border-radius: 8px; flex: none; object-fit: cover; border: 1px solid #e1e4ea; }
+.su-code { display: flex; align-items: center; justify-content: center; font-weight: 800; color: #6a7080; background: #f3f4f7; font-size: 14px; }
+.su-unit.todo .su-code { border-style: dashed; }
+.su-uname { flex: 1; min-width: 0; }
+.su-uname b { display: block; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.su-uname small { display: block; color: #6a7080; font-size: 12.5px; }
+.su-uacts { display: flex; flex-direction: column; gap: 6px; }
+.btn.sm { min-height: 44px; padding: 0 12px; font-size: 14px; }
+.su-sig { display: block; margin: 8px 0 0 38px; max-width: 220px; border: 1px solid #e1e4ea; border-radius: 8px; background: #fff; }
+.su-pad { display: block; width: 100%; aspect-ratio: 3 / 1; border: 1px solid #c9ced8; border-radius: 10px; background: #fff; touch-action: none; }
+.su-wording { font-size: 14px; line-height: 1.45; background: #f6f7fa; border-radius: 10px; padding: 10px 12px; margin: 4px 0 8px; }
+.su-done { color: #1f6b41; background: #e5f2ea; border-radius: 10px; padding: 8px 12px; font-weight: 700; margin-bottom: 6px; }
+.su-done.big { font-size: 40px; text-align: center; padding: 16px; }
+.su-sum { font-size: 15px; line-height: 1.45; }
+.su-go { width: 100%; margin-top: 10px; min-height: 52px; font-size: 17px; }
+.su-fin .btn.wait { opacity: .5; }
 #visit-chip .dot { width: 8px; height: 8px; border-radius: 4px; background: #5ec27f; flex: none; }
 #visit-chip small { font-weight: 500; color: #c9cdd8; font-size: 13px; }
 #visit-chip.past { left: 0; right: 0; top: 0; max-width: none; border-radius: 0; background: #fbf0d9; color: #5c3d00; justify-content: space-between; padding: 0 6px 0 14px; }
@@ -291,6 +321,21 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 .rp-host { position: absolute; left: -20000px; top: 0; width: 595px; }
 .rp-page { position: relative; width: 595px; height: 842px; overflow: hidden; background: #fff; box-sizing: border-box;
   font-size: 9.5px; line-height: 1.45; break-after: page; page-break-after: always; break-inside: avoid; }
+.rp-sgrid { display: flex; gap: 14px; margin: 0 0 12px; }
+.rp-sfig { flex: 1 1 0; margin: 0; min-width: 0; }
+.rp-sfig img { display: block; width: 100%; height: 190px; object-fit: cover; border-radius: 3px; border: .75px solid var(--rule); }
+.rp-sfig figcaption { padding-top: 4px; font-size: 8.5px; line-height: 1.35; }
+.rp-sfig figcaption b { display: block; color: var(--dark); }
+.rp-sfig figcaption span { color: var(--mut); }
+.rp-sword { margin: 8px 0 12px; padding: 10px 14px; border-left: 3px solid var(--acc); background: var(--faint); font-size: 10px; line-height: 1.5; }
+.rp-skv { margin: 6px 0 12px; }
+.rp-skv th { text-align: left; width: 34%; color: var(--sub); font-weight: 600; }
+.rp-ssig { margin-top: 6px; width: 260px; border-bottom: .75px solid var(--ink); }
+.rp-ssig img { display: block; width: 260px; height: 87px; object-fit: contain; }
+.rp-ssig span { display: block; font-size: 8px; color: var(--mut); padding: 3px 0; }
+.rp-claim { margin-bottom: 10px; }
+.rp-claim tfoot td { font-weight: 600; border-top: .75px solid var(--rule); }
+.rp-claim tfoot tr.tot td { font-weight: 800; color: var(--dark); }
 .rp-page:last-child { break-after: auto; page-break-after: auto; }
 .rp * { box-sizing: border-box; }
 .rp a { color: inherit; text-decoration: none; }
@@ -613,6 +658,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
     <div id="actionbar" hidden></div>
     <div id="hint"></div>
     <button id="visit-chip" type="button" hidden></button>
+    <button id="setup-cta" type="button" hidden></button>
   </main>
   <section id="notesview" hidden><div id="notes-list"></div></section>
   <section id="reportview" hidden><div id="report-pages" class="rp"></div></section>
@@ -1619,7 +1665,7 @@ const timeOf = v => { if (typeof v !== 'string' || !v) return null; const t = Da
    Single-visit documents (no visits array, or one visit) are never rewritten by any of this: an absent
    `visits` means an implicit visit "v1", an item without `visit` belongs to v1, and a reading without
    `history` has its top-level value as its one entry. */
-const VISIT_TYPES = { initial: 'Initial assessment', monitoring: 'Monitoring visit', final: 'Final inspection' };
+const VISIT_TYPES = { initial: 'Initial assessment', setup: 'Setup visit', monitoring: 'Monitoring visit', final: 'Final inspection' };
 const itemVisit = x => (x && typeof x.visit === 'string' && x.visit) || 'v1';
 const isoDay = ms => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const dayMs = s => { const m = typeof s === 'string' && /^(\d{4})-(\d\d)-(\d\d)/.exec(s); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : null; };
@@ -1805,7 +1851,8 @@ const EQUIP = {
   other: { label: 'Other equipment', code: 'EQ', hire: 'Equipment hire' }
 };
 const equipType = x => EQUIP[x.type] ? x.type : 'other';
-const equipOf = m => Array.isArray(m.equipment) ? m.equipment.filter(x => x && typeof x === 'object' && isPt(x.pos)) : [];
+/* units marked not needed at the setup visit (status 'not_needed') are not equipment on site: only the setup checklist and report see them */
+const equipOf = m => Array.isArray(m.equipment) ? m.equipment.filter(x => x && typeof x === 'object' && isPt(x.pos) && x.status !== 'not_needed') : [];
 /* status 'planned': placed while scoping, not yet on site (absent: placed) */
 const isPlanned = x => !!x && x.status === 'planned';
 /* On site during a visit: placed at or before it and not removed at or before it. */
@@ -4367,6 +4414,7 @@ function setTool(t) {
 function setView(v) {
   if (st.view === v) return;
   if (v === 'report') st.backView = st.view;
+  else st.reportKind = null;
   st.view = v; st.selected = null;
   if (v !== 'plan') st.pickWall = false;
   render();
@@ -4459,7 +4507,7 @@ const pointers = new Map();
 let gesture = null;
 function stagePt(e) { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 stage.addEventListener('pointerdown', e => {
-  if (!st.doc || (e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('#actionbar, #visit-chip')) return;
+  if (!st.doc || (e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('#actionbar, #visit-chip, #setup-cta')) return;
   try { stage.setPointerCapture(e.pointerId); } catch (err) { /* synthetic or already-released pointer: capture is optional */ }
   pointers.set(e.pointerId, stagePt(e));
   if (pointers.size === 2) {
@@ -5274,7 +5322,24 @@ function setHostChrome(o) {
 }
 /* The visit chip sits over the stage (standalone) unless the editor is embedded (then it is in the top row). */
 const chipOverStage = () => !hostChrome.embedded && !!st.doc && (st.view === 'plan' || st.view === 'elev');
+function updateSetupCta() {
+  const b = $('setup-cta'), d = st.doc;
+  const show = !!d && st.view === 'plan' && !viewingPast() && (setupRecording(d) ? !setupOf(d).completedAt : !setupVisitOf(d) && equipAll(d.markup).some(isPlanned));
+  b.hidden = !show;
+  if (!show) return;
+  if (setupRecording(d)) { const S = setupStatus(d); b.textContent = `Setup checklist · ${S.doneCount} of 4`; b.dataset.mode = 'open'; }
+  else { b.textContent = 'Start the setup visit'; b.dataset.mode = 'start'; }
+}
+function openStartSetupSheet() {
+  const d = st.doc, n = equipAll(d.markup).filter(isPlanned).length;
+  const by = textInput(visitsOf(d).slice(-1)[0].by || '', 'Who is setting up (optional)');
+  openSheet('Setup visit', `Install the drying equipment: ${n} unit${n === 1 ? '' : 's'} planned (${equipCounts(equipAll(d.markup).filter(isPlanned))})`, [
+    el('p', { class: 'note', text: 'Starts today\u2019s visit. You will take arrival photos, get the site sign-off, put each unit where the plan shows with a photo, tick off the strip-out, then log the setup as complete.' }),
+    el('div', { class: 'sh-label', text: 'By' }), by
+  ], { doneLabel: 'Start setup visit', cancelLabel: 'Cancel', onDone: () => { startSetupVisit(by.value.trim()); setTimeout(openSetupSheet, 0); } });
+}
 function updateVisitChip() {
+  updateSetupCta();
   const chip = $('visit-chip'), inbar = hostChrome.embedded;
   const show = !!st.doc && (st.view === 'plan' || st.view === 'elev');
   chip.hidden = !show; stage.classList.toggle('has-chip', show && !inbar);
@@ -5286,7 +5351,7 @@ function updateVisitChip() {
   chip.textContent = '';
   chip.append(el('span', { class: 'dot' }));
   if (inbar) {      // compact: "Visit 2 · 0/7"; an earlier visit: "Visit 1 · read only"
-    const p = multi && !past && visitIdx(st.doc, v.id) > 0 ? remeasureProgress(st.doc) : null;
+    const p = multi && !past && visitIdx(st.doc, v.id) > 0 && v.type !== 'setup' ? remeasureProgress(st.doc) : null;
     chip.append(el('span', { text: `Visit ${v.n}` + (past ? ' · read only' : p ? ` · ${p.done}/${p.total}` : '') }));
     chip.setAttribute('aria-label', past ? `Viewing visit ${v.n}, read only. Back to the current visit` : p ? `Visit ${v.n}, ${p.done} of ${p.total} re-measured` : `Visit ${v.n}`);
     return;
@@ -5297,13 +5362,16 @@ function updateVisitChip() {
     chip.setAttribute('aria-label', `Viewing visit ${v.n}, read only. Back to visit ${r.n}`);
   } else {
     chip.append(el('span', { text: `Visit ${v.n}` + (visitDayLabel(v) ? ' · ' + visitDayLabel(v) : '') }));
-    if (multi && visitIdx(st.doc, v.id) > 0) { const p = remeasureProgress(st.doc); chip.append(el('small', { text: `${p.done} of ${p.total} re-measured` })); }
+    if (v.type === 'setup') { const S = setupStatus(st.doc); chip.append(el('small', { text: S.complete ? 'setup complete' : `${S.doneCount} of 4 steps` })); }
+    else if (multi && visitIdx(st.doc, v.id) > 0) { const p = remeasureProgress(st.doc); chip.append(el('small', { text: `${p.done} of ${p.total} re-measured` })); }
     chip.setAttribute('aria-label', 'Visits');
   }
 }
+$('setup-cta').addEventListener('click', () => { if (!st.doc) return; if ($('setup-cta').dataset.mode === 'start') openStartSetupSheet(); else openSetupSheet(); });
 $('visit-chip').addEventListener('click', () => {
   if (!st.doc) return;
   if (viewingPast()) { st.viewVisit = null; st.selected = null; render(); return; }
+  if (setupRecording(st.doc)) return openSetupSheet();
   openVisitSheet();
 });
 function openVisitSheet() {
@@ -5315,9 +5383,10 @@ function openVisitSheet() {
     b.dataset.visit = v.id;
     return b;
   });
-  let type = vs.some(v => v.type === 'final') ? 'final' : 'monitoring';
+  const canSetup = !setupVisitOf(d);
+  let type = canSetup && equipAll(d.markup).some(isPlanned) ? 'setup' : vs.some(v => v.type === 'final') ? 'final' : 'monitoring';
   const label = textInput('', VISIT_TYPES[type]);
-  const typeCh = chips([{ label: 'Monitoring', value: 'monitoring' }, { label: 'Final', value: 'final' }], type, v => { type = v; label.placeholder = VISIT_TYPES[v]; });
+  const typeCh = chips([...(canSetup ? [{ label: 'Setup', value: 'setup' }] : []), { label: 'Monitoring', value: 'monitoring' }, { label: 'Final', value: 'final' }], type, v => { type = v; label.placeholder = VISIT_TYPES[v]; });
   const date = el('input', { type: 'date', value: isoDay(Date.now()), 'aria-label': 'Visit date' });
   const by = textInput(vs[vs.length - 1].by || '', 'Who is visiting (optional)');
   const g = d.markup.target && d.markup.target.mode === 'value' && isNum(d.markup.target.value) ? d.markup.target.value : null;
@@ -5326,6 +5395,7 @@ function openVisitSheet() {
   const start = el('button', { class: 'btn primary', type: 'button', text: `Start visit ${n}`, onclick: () => {
     const dt = date.value || isoDay(Date.now());
     closeSheet(false);
+    if (type === 'setup') { startSetupVisit(by.value.trim()); openSetupSheet(); return; }
     startVisit(type, label.value.trim(), dt, by.value.trim());
     toast(`Visit ${n} started · ${pts} point${pts === 1 ? '' : 's'} to re-measure`);
   } });
@@ -5355,6 +5425,256 @@ function startVisit(type, label, date, by) {
 }
 /* New items belong to the visit being recorded (only written once a job has more than one visit). */
 function stampVisit(x) { if (multiVisit(st.doc)) x.visit = recVisit(st.doc); return x; }
+
+/* ---- setup visit (addendum v1.8) ----
+   The first visit after the builder approves the quote: the crew installs the drying equipment. The setup visit is
+   a visit of type "setup". markup.setup holds what only this visit has:
+     { visit, startedAt, completedAt, by, arrival: [ { id, photo, takenAt, caption } ],
+       signoff: { method: 'signed' | 'phone' | 'none', name, role, at, wording, note, signature: { photo, takenAt } },
+       stripOut: 'later' | 'none' | null,           // only needed when the job has no removals, or some are left for later
+       claimOverride: { <quote line id>: 'now' | 'hire' | 'later' } }
+   A planned unit (status "planned") put in place on the setup visit loses its status and gets placed = the setup
+   visit, placedAt, wasPlanned, plannedPos (where the quote put it) and photos: [ { visit, photo, takenAt } ]. A unit
+   the job did not need keeps its planned position with status "not_needed" and notNeededReason; it is not equipment
+   on site and appears nowhere but the setup checklist and the setup report. */
+const SETUP_WORDING = 'I am authorised to allow access to this property. I agree to SecureWorks installing drying equipment here and leaving it running until SecureWorks collects it. The equipment runs on the property’s power. I will not switch it off, unplug it or move it without first calling SecureWorks, and I will keep doors and windows as asked. SecureWorks will come back to check the moisture readings and to collect the equipment.';
+const SETUP_ROLES = { owner: 'Owner', tenant: 'Tenant', builder: 'Builder’s representative', agent: 'Property manager', other: 'Other' };
+const SIGNOFF_METHODS = { signed: 'Signed on site', phone: 'Agreed by phone', none: 'Nobody to sign' };
+const notNeeded = x => !!x && x.status === 'not_needed';
+const equipAll = m => Array.isArray(m.equipment) ? m.equipment.filter(x => x && typeof x === 'object' && isPt(x.pos)) : [];
+const setupVisitOf = doc => visitsOf(doc).find(v => v.type === 'setup') || null;
+const setupRecording = doc => !!doc && !viewingPast() && visitById(doc, recVisit(doc)).type === 'setup';
+function setupOf(doc) {
+  const s = doc.markup.setup && typeof doc.markup.setup === 'object' ? doc.markup.setup : {};
+  return { ...s, arrival: Array.isArray(s.arrival) ? s.arrival.filter(p => p && isImageURL(p.photo)) : [],
+    signoff: s.signoff && typeof s.signoff === 'object' ? s.signoff : null, claimOverride: s.claimOverride && typeof s.claimOverride === 'object' ? s.claimOverride : {} };
+}
+const unitPhoto = (x, vid) => { const p = (Array.isArray(x.photos) ? x.photos : []).filter(q => q && isImageURL(q.photo) && (!vid || q.visit === vid)); return p.length ? p[p.length - 1] : null; };
+/* The units of the setup checklist: everything planned for the job, plus anything placed on the setup visit. */
+function setupUnits(doc) {
+  const sv = setupVisitOf(doc);
+  return equipAll(doc.markup).filter(x => isPlanned(x) || notNeeded(x) || x.wasPlanned || (sv && x.placed === sv.id));
+}
+function signoffOk(so) {
+  if (!so) return false;
+  if (so.method === 'signed') return !!(so.name && so.signature && isImageURL(so.signature.photo));
+  if (so.method === 'phone') return !!so.name;
+  if (so.method === 'none') return !!(so.note && so.note.trim());
+  return false;
+}
+/* Where the setup visit stands: each step done or not, and what is still missing. */
+function setupStatus(doc) {
+  const sv = setupVisitOf(doc), s = setupOf(doc), m = doc.markup;
+  const units = setupUnits(doc), waiting = units.filter(isPlanned), skipped = units.filter(notNeeded);
+  const placed = units.filter(x => !isPlanned(x) && !notNeeded(x)), noPhoto = placed.filter(x => !unitPhoto(x, sv && sv.id));
+  const rems = m.removals || [], left = rems.filter(x => x.status !== 'done');
+  const strip = rems.length ? (left.length ? (s.stripOut === 'later' ? 'later' : null) : 'done') : (s.stripOut === 'none' || s.stripOut === 'later' ? s.stripOut : s.stripOut === 'done' ? 'done' : null);
+  const steps = [
+    { key: 'arrival', label: 'Arrival photos', done: s.arrival.length > 0, detail: s.arrival.length ? `${s.arrival.length} photo${s.arrival.length > 1 ? 's' : ''}` : 'Take at least one photo of the site as you found it' },
+    { key: 'signoff', label: 'Site sign-off', done: signoffOk(s.signoff), detail: signoffOk(s.signoff) ? `${SIGNOFF_METHODS[s.signoff.method]}${s.signoff.name ? ' · ' + s.signoff.name : ''}` : 'The person on site agrees to the equipment staying on' },
+    { key: 'equipment', label: 'Equipment in place', done: units.length > 0 && !waiting.length && !noPhoto.length,
+      detail: !units.length ? 'No equipment on the plan yet' : `${placed.length} in place${skipped.length ? ` · ${skipped.length} not needed` : ''}${waiting.length ? ` · ${waiting.length} to go` : ''}${noPhoto.length ? ` · ${noPhoto.length} without a photo` : ''}` },
+    { key: 'strip', label: 'Strip-out', done: !!strip, detail: rems.length ? `${rems.length - left.length} of ${rems.length} done${strip === 'later' ? ' · the rest later' : ''}` : strip === 'none' ? 'No strip-out on this job' : strip === 'later' ? 'Not done on this visit' : strip === 'done' ? 'Done' : 'Say whether there was strip-out' }
+  ];
+  const ready = steps.every(x => x.done);
+  return { sv, s, units, waiting, skipped, placed, noPhoto, rems, left, strip, steps, ready, complete: !!s.completedAt, doneCount: steps.filter(x => x.done).length };
+}
+function startSetupVisit(by) {
+  let id = null;
+  commit(doc => {
+    const m = doc.markup;
+    if (!Array.isArray(m.visits) || !m.visits.length) m.visits = visitsOf(doc).map(({ implicit, ...v }) => v);
+    const n = m.visits.length + 1;
+    id = 'v' + n; while (m.visits.some(v => v.id === id)) id += 'x';
+    m.visits.push({ id, n, type: 'setup', label: VISIT_TYPES.setup, date: isoDay(Date.now()), by: by || '' });
+    m.currentVisit = id;
+    m.setup = { ...(m.setup && typeof m.setup === 'object' ? m.setup : {}), visit: id, startedAt: nowISO(), by: by || '' };
+    if (!Array.isArray(m.setup.arrival)) m.setup.arrival = [];
+  });
+  st.viewVisit = null;
+  render();
+  return id;
+}
+function setupMutate(fn) { commit(doc => { const m = doc.markup; if (!m.setup || typeof m.setup !== 'object') m.setup = {}; if (!Array.isArray(m.setup.arrival)) m.setup.arrival = []; fn(m.setup, m, doc); }); }
+function placeUnit(id, photo) {
+  commit(doc => {
+    const x = (doc.markup.equipment || []).find(y => y.id === id); if (!x) return;
+    const sv = recVisit(doc), t = nowISO();
+    if (isPlanned(x) || notNeeded(x)) { if (!x.wasPlanned) { x.wasPlanned = true; x.plannedPos = x.pos.slice(); x.plannedVisit = x.placed || 'v1'; } }
+    delete x.status; delete x.notNeededReason;
+    x.placed = sv; x.placedAt = x.placedAt && x.placed === sv && !photo ? x.placedAt : t; x.removed = null; x.removedAt = null;
+    if (photo) x.photos = [...(Array.isArray(x.photos) ? x.photos : []).filter(p => p && p.visit !== sv), { visit: sv, photo, takenAt: t }];
+  });
+}
+function unplaceUnit(id) {
+  commit(doc => {
+    const x = (doc.markup.equipment || []).find(y => y.id === id); if (!x || !x.wasPlanned) return;
+    const sv = recVisit(doc);
+    x.status = 'planned'; x.placed = x.plannedVisit || 'v1'; delete x.placedAt; delete x.notNeededReason;
+    if (Array.isArray(x.plannedPos) && isPt(x.plannedPos)) x.pos = x.plannedPos.slice();
+    if (Array.isArray(x.photos)) { x.photos = x.photos.filter(p => p && p.visit !== sv); if (!x.photos.length) delete x.photos; }
+  });
+}
+function skipUnit(id, reason) {
+  commit(doc => {
+    const x = (doc.markup.equipment || []).find(y => y.id === id); if (!x) return;
+    if (!x.wasPlanned) { x.wasPlanned = true; x.plannedPos = x.pos.slice(); x.plannedVisit = x.placed || 'v1'; }
+    x.status = 'not_needed'; x.notNeededReason = reason; x.placed = x.plannedVisit || 'v1'; delete x.placedAt;
+  });
+}
+const unitName = (doc, x, i) => { const r = roomAt(st.geo, x.pos); return `${EQUIP[equipType(x)].label}${x.label ? ' ' + x.label : ''}${r ? ' · ' + roomName(r) : ''}`; };
+
+/* The setup checklist: one sheet, five steps, the finish line at the bottom. */
+function openSetupSheet() {
+  const d = st.doc, S = setupStatus(d);
+  if (!S.sv) return;
+  const tick = done => el('span', { class: 'su-tick' + (done ? ' on' : ''), text: done ? '✓' : '' });
+  const head = (n, step) => el('div', { class: 'su-head' }, tick(step.done), el('div', null, el('b', { text: `${n}. ${step.label}` }), el('small', { text: step.detail })));
+  const body = [];
+  if (S.complete) body.push(el('div', { class: 'su-done', text: `Setup complete · ${fmtClock(timeOf(S.s.completedAt))}, ${fmtDay(timeOf(S.s.completedAt))}` }));
+  // 1. arrival photos
+  const arr = el('div', { class: 'su-photos' }, ...S.s.arrival.map(p => el('img', { src: p.photo, alt: p.caption || 'Arrival photo' })));
+  body.push(el('section', { class: 'su-step', 'data-step': 'arrival' }, head(1, S.steps[0]), S.s.arrival.length ? arr : null,
+    el('div', { class: 'actions' }, el('button', { class: 'btn plain', type: 'button', text: S.s.arrival.length ? 'Add another photo' : 'Take arrival photo', 'data-act': 'arrival-photo',
+      onclick: () => pickPhoto(url => { setupMutate(s => s.arrival.push({ id: newId('ar'), photo: url, takenAt: nowISO(), caption: '' })); openSetupSheet(); }) }))));
+  // 2. site sign-off
+  body.push(el('section', { class: 'su-step', 'data-step': 'signoff' }, head(2, S.steps[1]),
+    S.s.signoff && S.s.signoff.signature && isImageURL(S.s.signoff.signature.photo) ? el('img', { class: 'su-sig', src: S.s.signoff.signature.photo, alt: 'Signature' }) : null,
+    el('div', { class: 'actions' }, el('button', { class: 'btn plain', type: 'button', text: S.steps[1].done ? 'Change' : 'Get sign-off', 'data-act': 'signoff', onclick: openSignoffSheet }))));
+  // 3. equipment: every planned unit in place (with a photo) or marked not needed
+  const rows = S.units.map((x, i) => {
+    const ph = unitPhoto(x, S.sv.id), st0 = isPlanned(x) ? 'Planned' : notNeeded(x) ? 'Not needed' + (x.notNeededReason ? ': ' + x.notNeededReason : '') : ph ? 'In place' : 'In place · needs a photo';
+    const acts = isPlanned(x) || (!notNeeded(x) && !ph)
+      ? [el('button', { class: 'btn primary sm', type: 'button', text: 'In place + photo', 'data-act': 'place', 'data-id': x.id, onclick: () => pickPhoto(url => { placeUnit(x.id, url); toast(`${EQUIP[equipType(x)].label} in place`); openSetupSheet(); }) }),
+         isPlanned(x) ? el('button', { class: 'btn plain sm', type: 'button', text: 'Not needed', 'data-act': 'skip', 'data-id': x.id, onclick: () => openSkipSheet(x) }) : null]
+      : [el('button', { class: 'btn plain sm', type: 'button', text: 'Undo', 'data-act': 'undo-unit', 'data-id': x.id, onclick: () => { if (x.wasPlanned) unplaceUnit(x.id); else commit(doc => { doc.markup.equipment = doc.markup.equipment.filter(y => y.id !== x.id); }); openSetupSheet(); } })];
+    return el('div', { class: 'su-unit' + (isPlanned(x) ? ' todo' : ''), 'data-id': x.id },
+      ph ? el('img', { src: ph.photo, alt: '' }) : el('span', { class: 'su-code', text: EQUIP[equipType(x)].code }),
+      el('div', { class: 'su-uname' }, el('b', { text: unitName(d, x, i) }), el('small', { text: st0 })), el('div', { class: 'su-uacts' }, ...acts));
+  });
+  body.push(el('section', { class: 'su-step', 'data-step': 'equipment' }, head(3, S.steps[2]),
+    el('div', { class: 'note', text: 'Faint symbols on the plan show where the quote put each unit. Drag a unit on the plan if it went somewhere else; use Equipment on the toolbar for an extra unit.' }), ...rows));
+  // 4. strip-out
+  const remRows = S.rems.map((x, i) => {
+    const after = (Array.isArray(x.photos) ? x.photos : []).filter(p => p && p.stage === 'after' && isImageURL(p.photo)).pop();
+    const w = st.geo.wallById.get(x.wallId), fq = isFloorRemoval(x) ? floorRemovalQty(d, st.geo, x) : null;
+    const what = fq ? `Lift ${FLOOR_TYPES[fq.type].toLowerCase()}${x.underlay ? ' and underlay' : ''}` : `Remove ${(ITEMS[x.item] || ITEMS.other).label.toLowerCase()}`;
+    const room = fq ? fq.room : w ? roomAt(st.geo, add(lerp(w.a, w.b, 0.5), mul(w.n, (itemSide(w, x) || 1) * 0.25))) : null;
+    return el('div', { class: 'su-unit' + (x.status === 'done' ? '' : ' todo'), 'data-id': x.id },
+      after ? el('img', { src: after.photo, alt: '' }) : el('span', { class: 'su-code', text: 'X' + (i + 1) }),
+      el('div', { class: 'su-uname' }, el('b', { text: what + (room ? ' · ' + roomName(room) : '') }), el('small', { text: x.status === 'done' ? 'Done' : 'Proposed' })),
+      el('div', { class: 'su-uacts' }, x.status === 'done'
+        ? el('button', { class: 'btn plain sm', type: 'button', text: 'Undo', onclick: () => { commit(doc => { const y = doc.markup.removals.find(z => z.id === x.id); if (y) { y.status = 'proposed'; delete y.doneVisit; } }); openSetupSheet(); } })
+        : el('button', { class: 'btn primary sm', type: 'button', text: 'Done + photo', 'data-act': 'strip-done', 'data-id': x.id, onclick: () => pickPhoto(url => { commit(doc => { const y = doc.markup.removals.find(z => z.id === x.id); if (!y) return; y.status = 'done'; y.doneVisit = recVisit(doc); y.photos = [...(Array.isArray(y.photos) ? y.photos : []), { visit: recVisit(doc), photo: url, takenAt: nowISO(), stage: 'after' }]; }); openSetupSheet(); }) })));
+  });
+  const stripChoice = S.rems.length
+    ? (S.left.length ? el('label', { class: 'toggle' }, el('span', { text: 'Leave the rest for a later visit' }), (() => { const b = el('input', { type: 'checkbox' }); b.checked = S.s.stripOut === 'later'; b.onchange = () => { setupMutate(s => { s.stripOut = b.checked ? 'later' : null; }); openSetupSheet(); }; return b; })()) : null)
+    : chips([{ label: 'Strip-out done', value: 'done' }, { label: 'No strip-out', value: 'none' }, { label: 'Not today', value: 'later' }], S.s.stripOut || null, v => { setupMutate(s => { s.stripOut = v; }); openSetupSheet(); });
+  body.push(el('section', { class: 'su-step', 'data-step': 'strip' }, head(4, S.steps[3]), ...remRows, stripChoice));
+  // 5. finish
+  const missing = S.steps.filter(x => !x.done).map(x => x.label.toLowerCase());
+  const finish = el('button', { class: 'btn primary su-go', type: 'button', 'data-act': 'complete', text: S.complete ? 'Setup report' : 'Setup complete',
+    onclick: () => {
+      if (S.complete) { closeSheet(false); return openSetupReport(); }
+      if (!S.ready) { toast('Still to do: ' + missing.join(', ')); return; }
+      setupMutate((s, m) => { s.completedAt = nowISO(); s.counts = { installed: S.placed.length, notNeeded: S.skipped.length, arrivalPhotos: S.s.arrival.length, stripOut: S.strip }; });
+      closeSheet(false);
+      openSetupDoneSheet();
+    } });
+  if (!S.ready && !S.complete) finish.classList.add('wait');
+  body.push(el('section', { class: 'su-step su-fin' }, el('div', { class: 'su-head' }, tick(S.complete), el('div', null, el('b', { text: '5. Setup complete' }), el('small', { text: S.complete ? 'Logged' : S.ready ? 'Everything is in: log the setup' : 'Still to do: ' + missing.join(', ') }))), finish));
+  openSheet('Setup visit', `${fmtDate(S.sv.date)}${S.sv.by ? ' · ' + S.sv.by : ''} · ${S.doneCount} of 4 steps done`, body, { doneLabel: 'Close' });
+  $('sheet').classList.add('su');
+}
+function openSkipSheet(x) {
+  const reason = textInput('', 'Why, e.g. room already dry');
+  const r0 = chips([{ label: 'Area already dry', value: 'Area already dry' }, { label: 'No room for it', value: 'No room for it' }, { label: 'Client asked not to', value: 'Client asked not to' }], null, v => { reason.value = v; });
+  openSheet('Not needed', unitName(st.doc, x), [el('div', { class: 'sh-label', text: 'Reason' }), r0, reason], {
+    doneLabel: 'Save', cancelLabel: 'Cancel', onDone: () => { const t = reason.value.trim(); if (!t) { toast('Say why it is not needed'); return; } skipUnit(x.id, t); setTimeout(openSetupSheet, 0); } });
+}
+/* The sign-off: the wording, who, how, and a signature drawn with a finger. */
+function openSignoffSheet() {
+  const s = setupOf(st.doc), so = s.signoff || {};
+  let method = so.method || 'signed', role = so.role || 'owner', sig = so.signature && isImageURL(so.signature.photo) ? so.signature.photo : null, inked = false;
+  const name = textInput(so.name || st.doc.markup.report && st.doc.markup.report.clientName || '', 'Full name');
+  const note = textInput(so.note || '', 'e.g. owner away, keys from the builder');
+  const pad = el('canvas', { class: 'su-pad', width: '900', height: '300', 'aria-label': 'Signature pad' });
+  const g = pad.getContext('2d');
+  const clearPad = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, pad.width, pad.height); g.strokeStyle = '#c9ced8'; g.lineWidth = 2; g.beginPath(); g.moveTo(40, 240); g.lineTo(860, 240); g.stroke(); inked = false; };
+  clearPad();
+  if (sig) { const im = new Image(); im.onload = () => g.drawImage(im, 0, 0, pad.width, pad.height); im.src = sig; }
+  let last = null;
+  const at = e => { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height]; };
+  pad.addEventListener('pointerdown', e => { e.preventDefault(); pad.setPointerCapture(e.pointerId); last = at(e); if (!inked && sig) { clearPad(); sig = null; } inked = true; });
+  pad.addEventListener('pointermove', e => { if (!last) return; const p = at(e); g.strokeStyle = '#14213d'; g.lineWidth = 5; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(last[0], last[1]); g.lineTo(p[0], p[1]); g.stroke(); last = p; });
+  const up = () => { last = null; };
+  pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+  const sigWrap = el('div', null, el('div', { class: 'sh-label', text: 'Signature' }), pad, el('div', { class: 'actions' }, el('button', { class: 'btn plain sm', type: 'button', text: 'Clear', onclick: () => { clearPad(); sig = null; } })));
+  const noteWrap = el('div', null, el('div', { class: 'sh-label', text: 'Note' }), note);
+  const show = () => { sigWrap.hidden = method !== 'signed'; noteWrap.hidden = method === 'signed'; name.placeholder = method === 'none' ? 'Name (optional)' : 'Full name'; };
+  const mCh = chips(Object.keys(SIGNOFF_METHODS).map(k => ({ label: SIGNOFF_METHODS[k], value: k })), method, v => { method = v; show(); });
+  const rCh = chips(Object.keys(SETUP_ROLES).map(k => ({ label: SETUP_ROLES[k], value: k })), role, v => { role = v; });
+  show();
+  openSheet('Site sign-off', 'Equipment and access authority', [
+    el('p', { class: 'su-wording', text: SETUP_WORDING }),
+    el('div', { class: 'sh-label', text: 'How' }), mCh,
+    el('div', { class: 'sh-label', text: 'Name' }), name, el('div', { class: 'sh-label', text: 'They are the' }), rCh, sigWrap, noteWrap
+  ], {
+    doneLabel: 'Save sign-off', cancelLabel: 'Cancel',
+    onDone: () => {
+      const out = { method, name: name.value.trim(), role, at: nowISO(), wording: SETUP_WORDING, note: note.value.trim() };
+      if (method === 'signed') {
+        if (inked) out.signature = { photo: pad.toDataURL('image/png'), takenAt: nowISO() };
+        else if (sig) out.signature = { ...(so.signature || {}), photo: sig };
+      }
+      if (!signoffOk(out)) { toast(method === 'signed' ? 'Their name and signature are needed' : method === 'phone' ? 'Who agreed by phone?' : 'Say why nobody signed'); setTimeout(() => openSignoffSheet(), 0); return; }
+      setupMutate(s => { s.signoff = out; });
+      setTimeout(openSetupSheet, 0);
+    }
+  });
+}
+function openSetupDoneSheet() {
+  const S = setupStatus(st.doc);
+  openSheet('Setup complete', `${fmtClock(timeOf(S.s.completedAt))} · logged on the job`, [
+    el('div', { class: 'su-done big', text: '✓' }),
+    el('p', { class: 'su-sum', text: `${S.placed.length} unit${S.placed.length === 1 ? '' : 's'} running (${equipCounts(S.placed)})${S.skipped.length ? `, ${S.skipped.length} not needed` : ''}. ${S.strip === 'done' ? 'Strip-out done.' : S.strip === 'none' ? 'No strip-out.' : 'Strip-out to finish later.'} ${S.s.arrival.length} arrival photo${S.s.arrival.length === 1 ? '' : 's'}. ${S.s.signoff ? SIGNOFF_METHODS[S.s.signoff.method] + (S.s.signoff.name ? ' by ' + S.s.signoff.name : '') + '.' : ''}` }),
+    el('p', { class: 'note', text: 'The office gets the setup report and sends the builder the progress claim. Nothing is sent from the phone.' }),
+    el('button', { class: 'btn primary block', type: 'button', text: 'View the setup report', 'data-act': 'setup-report', onclick: () => { closeSheet(false); openSetupReport(); } })
+  ], { doneLabel: 'Close' });
+}
+function openSetupReport() { if (st.view === 'report') { st.reportKind = 'setup'; render(); } else { st.reportKind = 'setup'; setView('report'); } }
+
+/* ---- the progress claim at setup (addendum v1.8) ----
+   markup.quote is the builder-approved quote as SecureSuite holds it (written by the office or the report build,
+   never typed on a crew phone): { number, status, approvedBy, approvedAt, lines: [ { line_id, kind, description,
+   quantity, unit, unit_price_ex_gst, line_total_ex_gst } ], subtotal_ex_gst, gst, total_inc_gst }.
+   Each line falls into one group: 'now' (work finished at setup: set-up, strip-out, disposal), 'hire' (equipment
+   hire: running, billed at completion for the days used) or 'later' (check-up visits, equipment removal and final
+   readings). Strip-out and disposal wait for the final claim when the strip-out is not finished. The same rule is
+   SecureSuite's restoration_setup_visit.ts (setupClaimGroup): change both together. */
+function setupClaimGroup(line, strip) {
+  const t = String(line && line.description || '').toLowerCase(), kind = line && line.kind;
+  if (kind === 'equipment') return 'hire';
+  if (/check-?\s?up|monitoring visit|moisture check/.test(t)) return 'later';
+  if (/equipment removal|retriev|collect (the )?equipment|final (moisture )?readings?/.test(t)) return 'later';
+  if (/\bhire\b/.test(t)) return 'hire';
+  if (kind === 'labour' || kind === 'disposal' || /strip-?\s?out|demolition|\bdemo\b|disposal|tip fees?/.test(t)) return strip === 'done' ? 'now' : 'later';
+  return 'now';
+}
+function quoteOf(doc) {
+  const q = doc.markup.quote && typeof doc.markup.quote === 'object' ? doc.markup.quote : null;
+  if (!q || !Array.isArray(q.lines)) return null;
+  const lines = q.lines.filter(l => l && typeof l === 'object' && isNum(l.line_total_ex_gst));
+  return lines.length ? { ...q, lines } : null;
+}
+function setupClaim(doc) {
+  const q = quoteOf(doc); if (!q) return null;
+  const S = setupStatus(doc), ov = S.s.claimOverride || {};
+  const lines = q.lines.map(l => ({ ...l, group: ['now', 'hire', 'later'].includes(ov[l.line_id]) ? ov[l.line_id] : setupClaimGroup(l, S.strip), overridden: !!ov[l.line_id] }));
+  const sum = g => round2(lines.filter(l => l.group === g).reduce((a, l) => a + l.line_total_ex_gst, 0));
+  const now = sum('now'), gst = round2(now * 0.1);
+  return { quote: q, lines, now, gst, total: round2(now + gst), hire: sum('hire'), later: sum('later'), quoteTotal: round2(lines.reduce((a, l) => a + l.line_total_ex_gst, 0)) };
+}
 
 /* ---- re-measure: walking order, progress ---- */
 function perimeterAt(poly, p) {
@@ -5486,6 +5806,15 @@ function revealPoint(id) {
 /* ---- equipment ---- */
 function openEquipSheet(orig, isNew) {
   if (!orig) return;
+  if (!isNew && setupRecording(st.doc) && isPlanned(orig)) {
+    const x = orig;
+    return openSheet(unitName(st.doc, x), 'Planned in the quote · not in place yet', [
+      el('p', { class: 'note', text: 'Put it here (or drag it to where it went), then take a photo of it running.' }),
+      el('button', { class: 'btn primary block', type: 'button', text: 'In place + photo', onclick: () => { closeSheet(false); pickPhoto(url => { placeUnit(x.id, url); toast(`${EQUIP[equipType(x)].label} in place`); }); } }),
+      el('button', { class: 'btn plain block', type: 'button', text: 'Not needed', onclick: () => { closeSheet(false); openSkipSheet(x); } }),
+      el('button', { class: 'btn plain block', type: 'button', text: 'Setup checklist', onclick: () => { closeSheet(false); openSetupSheet(); } })
+    ], { doneLabel: 'Close', selected: { kind: 'equip', id: x.id } });
+  }
   const x = clone(orig), d = st.doc, rec = recVisit(d);
   const typeCh = chips(Object.keys(EQUIP).map(k => ({ label: EQUIP[k].label, value: k })), equipType(x), v => { x.type = v; });
   const label = textInput(x.label, 'Asset or label, e.g. AM-03'), note = textInput(x.note, 'Note (optional)');
@@ -5565,8 +5894,8 @@ function autoScope(doc, geo) {
   if (fTh > 0) out.push({ auto: 'floorRemoval:thresholds', desc: 'Remove and replace threshold strips', qty: round2(fTh), unit: 'lm', days: null, refs: fRefs });
   const affs = m.affected.filter(a => Array.isArray(a.polygon) && a.polygon.length >= 3 && a.polygon.every(isPt)), aff = affs.reduce((s, a) => s + polygonArea(a.polygon), 0);
   if (aff > 0) out.push({ auto: 'affected:drying', desc: 'Structural drying of the affected area', qty: round2(aff), unit: 'm²', days: null, refs: affs.map(a => a.id) });
-  const mon = vs.filter(v => v.type !== 'initial').length;
-  out.push({ auto: 'visits:monitoring', desc: 'Monitoring visit with moisture readings', qty: mon, unit: 'visit', days: null, include: mon > 0, refs: vs.filter(v => v.type !== 'initial').map(v => v.id) });
+  const monV = vs.filter(v => v.type === 'monitoring' || v.type === 'final'), mon = monV.length;
+  out.push({ auto: 'visits:monitoring', desc: 'Monitoring visit with moisture readings', qty: mon, unit: 'visit', days: null, include: mon > 0, refs: monV.map(v => v.id) });
   return out;
 }
 /* All lines: auto lines (quantities from the markup unless overridden) and manual lines, with amounts. */
@@ -6279,7 +6608,7 @@ function brandOf(doc) {
 function reportOf(doc) {
   const r = doc.markup.report && typeof doc.markup.report === 'object' ? doc.markup.report : {};
   const out = { ...REPORT_DEFAULT, include: { ...REPORT_DEFAULT.include } };
-  for (const k of ['title', 'type', 'preparedBy', 'preparedFor', 'claimRef', 'summary', 'recommendations']) if (typeof r[k] === 'string') out[k] = r[k];
+  for (const k of ['title', 'type', 'preparedBy', 'preparedFor', 'claimRef', 'summary', 'recommendations', 'setupTitle']) if (typeof r[k] === 'string') out[k] = r[k];
   if (!out.title.trim()) out.title = REPORT_DEFAULT.title;
   if (typeof r.indicativeRemovals === 'boolean') out.indicativeRemovals = r.indicativeRemovals;
   out.findings = normFindings(r.findings);
@@ -6673,12 +7002,12 @@ function completionStatement(dm) {
 }
 
 /* ---- the document ---- */
-const REPORT_TITLES = { initial: 'Water Damage Assessment', monitoring: 'Drying Progress Report', final: 'Final Drying Report' };
+const REPORT_TITLES = { initial: 'Water Damage Assessment', setup: 'Setup Report and Progress Claim', monitoring: 'Drying Progress Report', final: 'Final Drying Report' };
 /* The report for one visit: its type follows the visit (initial / monitoring / final) unless set in Report details. */
 /* The documents one job produces, by purpose. kind: 'quote' (priced) | 'scope' (the same, no prices) | 'initial'
    (alias 'inspection') | 'monitoring' | 'final'; anything else: the report for the viewed visit, its type as set in
    Report details. With prices hidden a quote is the scope of works. */
-const REPORT_KINDS = { quote: 'quote', scope: 'scope', inspection: 'initial', initial: 'initial', monitoring: 'monitoring', final: 'final' };
+const REPORT_KINDS = { quote: 'quote', scope: 'scope', inspection: 'initial', initial: 'initial', setup: 'setup', monitoring: 'monitoring', final: 'final' };
 /* false on a crew phone: no rates, amounts or totals anywhere; a quote becomes the scope of works */
 let pricesVisible = true;
 /* ---------- Marked-up photos (markup.photoMarkups): the marks drawn on the site photo itself ----------
@@ -6833,6 +7162,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
   vid = vid && vs.some(v => v.id === vid) ? vid : recVisit(baseDoc);
   // the inspection report is the first visit's; a progress report needs a later visit; a quote prices everything
   if (k === 'initial') vid = vs[0].id;
+  else if (k === 'setup') vid = (setupVisitOf(baseDoc) || visitById(baseDoc, vid)).id;
   else if ((k === 'monitoring' || k === 'final') && vid === vs[0].id && vs.length > 1) vid = vs[vs.length - 1].id;
   else if (works) vid = vs[vs.length - 1].id;
   let doc = viewDoc(baseDoc, vid);
@@ -6847,6 +7177,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
   if (rtype === 'scope') rep.title = 'Scope of works';
   else if (rtype === 'quote') rep.title = scopeTotals(scopeLines(baseDoc, geo).filter(l => l.include), scopeOf(baseDoc).gst).priced ? 'Quotation' : 'Scope of works';
   else if (rep.title === REPORT_DEFAULT.title) rep.title = REPORT_TITLES[rtype];
+  if (rtype === 'setup') rep.title = typeof rep.setupTitle === 'string' && rep.setupTitle.trim() ? rep.setupTitle.trim() : pricesVisible && quoteOf(baseDoc) ? REPORT_TITLES.setup : 'Setup Report';
   const dm = rtype === 'monitoring' || rtype === 'final' ? dryingModel(baseDoc, vid, geo) : null;
   const visitLine = multi ? `Visit ${visit.n} · ${visit.label || VISIT_TYPES[visit.type]}${visit.date ? ' · ' + fmtDate(visit.date) : ''}` : '';
   host.textContent = '';
@@ -7090,6 +7421,116 @@ function buildReport(baseDoc, geo, host, vid, kind) {
       ...(priced ? [`<div class="rp-signs" id="p-accept">${party('Accepted by', rep.preparedFor)}${party('For ' + brand.name, rep.preparedBy)}</div>`] : [])], 'p-qterms', priced ? 280 : 120);
   }
 
+
+  /* ---- the setup report and progress claim (addendum v1.8): what was found on arrival, who agreed to the
+     equipment, the drying equipment as installed with a photo of each unit, the strip-out done, and the progress
+     claim: the work billed now, the hire running (not billed yet) and what is still to come ---- */
+  function setupPages() {
+    const S = setupStatus(baseDoc), sv = S.sv || visit, svId = sv.id, s = S.s;
+    const claim = pricesVisible ? setupClaim(baseDoc) : null;
+    const unitsIn = S.placed, done = S.rems.filter(x => x.status === 'done');
+    const t0 = timeOf(s.startedAt), t1 = timeOf(s.completedAt), so = s.signoff;
+    const dayTxt = sv.date ? fmtDate(sv.date) : t0 != null ? fmtDay(t0) : '';
+    const photoCell = (src, title, sub) => `<figure class="rp-sfig"><img src="${esc(src)}" alt="${esc(title)}"><figcaption><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</figcaption></figure>`;
+    const grid = cells => { const out = []; for (let i = 0; i < cells.length; i += 2) out.push(`<div class="rp-sgrid">${cells.slice(i, i + 2).join('')}</div>`); return out; };
+    const money2 = v => money(v);
+    const unitRef = x => x.label || EQUIP[equipType(x)].code + (S.units.filter(y => equipType(y) === equipType(x)).indexOf(x) + 1);
+    /* cover */
+    {
+      const sec = page('cover');
+      const meta = [['Claim / job ref', ref], ['Visit', `${sv.n} · ${sv.label || VISIT_TYPES.setup}`], ['Visit date', dayTxt], ['Prepared by', rep.preparedBy || sv.by], ['Prepared for', rep.preparedFor]].filter(x => x && x[1]);
+      const keys = [
+        ['Equipment installed', String(unitsIn.length), unitsIn.length ? equipCounts(unitsIn) : 'None'],
+        ['Strip-out', S.strip === 'done' ? 'Done' : S.strip === 'none' ? 'None' : 'In part', S.rems.length ? `${done.length} of ${S.rems.length} items` : S.strip === 'none' ? 'Not part of this job' : ''],
+        ['Site sign-off', so ? (so.method === 'signed' ? 'Signed' : so.method === 'phone' ? 'By phone' : 'None') : '—', so && so.name ? `${so.name}${so.role && SETUP_ROLES[so.role] ? ' · ' + SETUP_ROLES[so.role] : ''}` : ''],
+        claim ? ['This claim', money2(claim.now), 'ex GST · hire not yet billed'] : ['Setup complete', t1 != null ? fmtClock(t1) : 'Not yet', t1 != null ? fmtDay(t1) : '']
+      ];
+      sec.insertAdjacentHTML('afterbegin',
+        `<div class="rp-cbrand"><div>${wordmark(38)}${brand.tagline ? `<div class="rp-tagline">${esc(brand.tagline)}</div>` : ''}</div>${brand.contact ? `<div class="rp-ccontact">${esc(brand.contact)}</div>` : ''}</div>` +
+        `<div class="rp-ctop"><div class="rp-bar"></div><div class="rp-ctitle">${esc(rep.title)}</div><div class="rp-caddr">${esc(addr)}</div>` +
+        `<div class="rp-cmeta">${meta.map(([k, v]) => `<div><b>${esc(k)}</b>${esc(v)}</div>`).join('')}</div></div><div class="rp-hero"></div>` +
+        `<div class="rp-keys">${keys.map(([k, v, s2]) => `<div class="rp-k"><b>${esc(k)}</b><div class="v${v.length > 14 ? ' long' : ''}">${esc(v)}</div>${s2 ? `<div class="s">${esc(s2)}</div>` : ''}</div>`).join('')}</div>`);
+      const topY = sec.querySelector('.rp-ctop').getBoundingClientRect().bottom - sec.getBoundingClientRect().top + 22;
+      const botY = sec.querySelector('.rp-keys').getBoundingClientRect().top - sec.getBoundingClientRect().top - 22;
+      const hero = sec.querySelector('.rp-hero'); hero.classList.add('rp-heroslot');
+      const lay = { ...ALL_LAYERS, dims: false, readings: false, removals: false, wetzones: false, sources: false };
+      const eqDoc = { ...doc, markup: { ...doc.markup, equipment: unitsIn.map(x => ({ ...x, removed: null })), readings: [], removals: [] } };
+      const p0 = renderPlan(eqDoc, geo, { markup: true, bare: true, noTags: true, layers: lay }), k0 = Math.min(RP_CW / p0.drawn.w, (botY - topY) / p0.drawn.h, 1.15);
+      const hp = renderPlan(eqDoc, geo, { markup: true, bare: true, noTags: true, airflow: true, layers: lay, pk: clamp(8 / (11 * k0), 0.6, 2.6), lk: clamp(8 / (15 * k0), 0.8, 2.4) });
+      const d = hp.drawn, kk = Math.min(RP_CW / d.w, (botY - topY) / d.h, 1.15);
+      hero.innerHTML = `<svg width="${f1(d.w * kk)}" height="${f1(d.h * kk)}" viewBox="${d.x} ${f1(d.y)} ${d.w} ${f1(d.h)}" font-family="${FONT}">${hp.body}</svg>`;
+      hero.setAttribute('data-top', f1(topY)); hero.style.top = f1(topY + Math.max(0, (botY - topY - d.h * kk) / 2)) + 'px';
+    }
+    /* summary: one paragraph from the record, then the timeline of the visit */
+    {
+      const who = sv.by || s.by || rep.preparedBy || 'Our technician';
+      const planned = S.units.filter(x => x.wasPlanned || isPlanned(x) || notNeeded(x)).length, extra = unitsIn.filter(x => !x.wasPlanned).length;
+      const txt = `${who} attended on ${dayTxt || 'the setup visit'} to set up the drying equipment for the approved works${claim ? ` (quote ${claim.quote.number || ''})`.replace(' )', ')') : ''}. ` +
+        `${unitsIn.length} unit${unitsIn.length === 1 ? ' was' : 's were'} installed and left running (${equipCounts(unitsIn) || 'none'})` +
+        `${planned ? `, against ${planned} in the drying plan` : ''}${S.skipped.length ? `; ${S.skipped.length} ${S.skipped.length === 1 ? 'was' : 'were'} not needed (${S.skipped.map(x => EQUIP[equipType(x)].label.toLowerCase() + ': ' + (x.notNeededReason || 'no reason given')).join('; ')})` : ''}${extra ? `; ${extra} more than planned` : ''}. ` +
+        (S.rems.length ? `Strip-out: ${done.length} of ${S.rems.length} item${S.rems.length === 1 ? '' : 's'} done${S.left.length ? ', the rest to follow' : ''}. ` : S.strip === 'none' ? 'There was no strip-out. ' : S.strip === 'done' ? 'The strip-out was done. ' : '') +
+        (so ? (so.method === 'signed' ? `${so.name}${so.role && SETUP_ROLES[so.role] ? ' (' + SETUP_ROLES[so.role].toLowerCase() + ')' : ''} signed the equipment and access authority on site. ` : so.method === 'phone' ? `${so.name}${so.role && SETUP_ROLES[so.role] ? ' (' + SETUP_ROLES[so.role].toLowerCase() + ')' : ''} agreed to the equipment and access authority by phone${so.note ? ' (' + so.note + ')' : ''}. ` : `Nobody was available to sign the equipment and access authority: ${so.note}. `) : '');
+      const tl = [[t0, 'Arrived, setup visit started'], ...s.arrival.map((p, i) => [timeOf(p.takenAt), `Arrival photo A${i + 1}`]), so ? [timeOf(so.at), 'Site sign-off'] : null,
+        ...unitsIn.map(x => [timeOf((unitPhoto(x, svId) || {}).takenAt || x.placedAt), `${EQUIP[equipType(x)].label}${x.label ? ' ' + x.label : ''} in place`]),
+        ...done.map(x => [timeOf(((x.photos || []).filter(p => p && p.stage === 'after').pop() || {}).takenAt), `Strip-out ${remRefs.get(x.id) || ''} done`]), [t1, 'Setup complete']].filter(x => x && x[0] != null).sort((a, b) => a[0] - b[0]);
+      flow('summary', 'Setup visit', [`<p class="rp-lede">${esc(txt.replace(/\s+/g, ' ').trim())}</p>`,
+        tl.length ? `<div><h2>On site</h2><table><thead><tr><th>Time</th><th>What happened</th></tr></thead><tbody>${tl.map(([t, w]) => `<tr><td class="rp-ref rp-nowrap">${esc(fmtClock(t))}</td><td>${esc(w)}</td></tr>`).join('')}</tbody></table></div>` : ''].filter(Boolean), 'p-setup');
+    }
+    /* arrival photos */
+    if (s.arrival.length) flow('film', 'On arrival', [`<p class="rp-lede">The site as found, before any equipment went in.</p>`,
+      ...grid(s.arrival.map((p, i) => photoCell(p.photo, `A${i + 1}${p.caption ? ' · ' + p.caption : ''}`, timeOf(p.takenAt) != null ? when(timeOf(p.takenAt)) : '')))], 'p-arrival', 300);
+    /* the sign-off */
+    if (so) flow('signoff', 'Equipment and access authority', [
+      `<p class="rp-lede">${esc(so.method === 'signed' ? 'Signed on site at the setup visit.' : so.method === 'phone' ? 'Agreed by phone at the setup visit; not signed.' : 'Nobody was available to sign at the setup visit.')}</p>`,
+      `<blockquote class="rp-sword">${esc(so.wording || SETUP_WORDING)}</blockquote>`,
+      `<table class="rp-skv"><tbody>${[['Name', so.name || '—'], ['Role', SETUP_ROLES[so.role] || '—'], ['How', SIGNOFF_METHODS[so.method] || '—'], ['When', timeOf(so.at) != null ? when(timeOf(so.at)) : '—'], so.note ? ['Note', so.note] : null].filter(Boolean).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`,
+      so.signature && isImageURL(so.signature.photo) ? `<div class="rp-ssig"><img src="${esc(so.signature.photo)}" alt="Signature"><span>Signature</span></div>` : ''].filter(Boolean), 'p-signoff2', 340);
+    /* the equipment as installed: plan with planned positions faint where a unit moved, the schedule, a photo each */
+    if (S.units.length) {
+      const body = page('equip', 'p-equip');
+      body.append(frag(`<h1>Drying equipment installed</h1>`));
+      body.append(frag(`<p class="rp-lede">Where each unit was placed and left running. Counts: ${esc(equipCounts(unitsIn) || 'none')}.${S.skipped.length ? ` Not needed: ${esc(equipCounts(S.skipped))}.` : ''} The pale fans show the general direction of airflow.</p>`));
+      const rows = S.units.map((x, i) => { const r = roomAt(geo, x.pos), ph = unitPhoto(x, svId);
+        return `<tr><td class="rp-ref">${esc(unitRef(x))}</td><td>${esc(EQUIP[equipType(x)].label)}</td><td>${esc(r ? roomName(r) : '—')}</td><td>${notNeeded(x) ? 'Not needed' + (x.notNeededReason ? ': ' + esc(x.notNeededReason) : '') : isPlanned(x) ? 'Not installed' : x.wasPlanned ? (Array.isArray(x.plannedPos) && dist(x.plannedPos, x.pos) > 0.3 ? 'Installed, moved from the plan' : 'Installed as planned') : 'Installed, extra to the plan'}</td><td class="n">${ph && timeOf(ph.takenAt) != null ? esc(fmtClock(timeOf(ph.takenAt))) : '—'}</td></tr>`; });
+      const tbl = frag(`<div><table><thead><tr><th>Unit</th><th>Type</th><th>Room</th><th>Status</th><th class="n">Photo</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
+      body.append(tbl);
+      const avail = Math.max(220, RP_BODY_H - tbl.offsetHeight - 90);
+      const eqDoc = { ...doc, markup: { ...doc.markup, equipment: unitsIn.map(x => ({ ...x, removed: null })), readings: [], removals: [] } };
+      const lay = { ...ALL_LAYERS, dims: false, readings: false, removals: false, wetzones: false, sources: false };
+      const p0 = renderPlan(eqDoc, geo, { markup: true, bare: true, noTags: true, layers: lay }), k0 = Math.min(RP_CW / p0.drawn.w, avail / p0.drawn.h);
+      const pl = renderPlan(eqDoc, geo, { markup: true, bare: true, noTags: true, airflow: true, layers: lay, pk: clamp(8 / (11 * k0), 0.6, 2.6), lk: clamp(8 / (15 * k0), 0.7, 2.2) });
+      const d = pl.drawn, sc = Math.min(RP_CW / d.w, avail / d.h);
+      tbl.before(frag(`<div class="rp-fig"><svg width="${f1(d.w * sc)}" height="${f1(d.h * sc)}" viewBox="${d.x} ${f1(d.y)} ${d.w} ${f1(d.h)}" font-family="${FONT}">${pl.body}</svg></div>`));
+      const cells = S.units.map((x, i) => [x, i, unitPhoto(x, svId)]).filter(c => c[2]).map(([x, i, ph]) => { const r = roomAt(geo, x.pos); return photoCell(ph.photo, `${unitRef(x)} · ${EQUIP[equipType(x)].label}`, [r ? roomName(r) : null, timeOf(ph.takenAt) != null ? when(timeOf(ph.takenAt)) : null].filter(Boolean).join(' · ')); });
+      if (cells.length) flow('film', 'Equipment in place', [`<p class="rp-lede">A photo of each unit running where it was left.</p>`, ...grid(cells)], 'p-eqphotos');
+    }
+    /* the strip-out done */
+    if (done.length) {
+      const cells = done.flatMap(x => (Array.isArray(x.photos) ? x.photos : []).filter(p => p && isImageURL(p.photo) && (p.stage === 'after' || p.visit === svId)).slice(-1).map(p => { const r = remInfo(x); return photoCell(p.photo, `${r.ref || ''} · ${r.what}${r.room ? ', ' + roomName(r.room) : ''}`, `${r.size}${timeOf(p.takenAt) != null ? ' · ' + when(timeOf(p.takenAt)) : ''}`); }));
+      flow('film', 'Strip-out completed', [`<p class="rp-lede">${done.length} of ${S.rems.length} strip-out item${S.rems.length === 1 ? '' : 's'} done at this visit${S.left.length ? '; the rest follows on a later visit' : ''}.</p>`,
+        `<table><thead><tr><th>Ref</th><th>Work</th><th>Room</th><th>Size</th></tr></thead><tbody>${done.map(x => { const r = remInfo(x); return `<tr><td class="rp-ref">${esc(r.ref || '')}</td><td>${esc(r.what)}</td><td>${esc(r.room ? roomName(r.room) : '—')}</td><td>${esc(r.size)}</td></tr>`; }).join('')}</tbody></table>`, ...grid(cells)], 'p-stripdone');
+    }
+    /* the progress claim */
+    if (claim) {
+      const q = claim.quote, row = l => `<tr><td>${esc(l.description.split('\n')[0])}${l.overridden ? ' <span class="rp-cont">(set by the office)</span>' : ''}</td><td class="n">${esc(fmtQty(l.quantity))}${l.unit ? ' ' + esc(l.unit) : ''}</td><td class="n">${money2(l.line_total_ex_gst)}</td></tr>`;
+      const grp = g => claim.lines.filter(l => l.group === g);
+      const hireFrom = dayTxt ? `On hire from ${dayTxt}` : 'On hire';
+      flow('claim', 'Progress claim 1', [
+        `<p class="rp-lede">This claim bills the work finished at the setup visit, priced exactly as approved quote ${esc(q.number || '')}${q.approvedBy ? ` (approved by ${esc(q.approvedBy)}${q.approvedAt ? ', ' + esc(fmtDate(String(q.approvedAt).slice(0, 10))) : ''})` : ''}. The equipment hire is running and is not billed yet: it is claimed at completion for the days used, up to the quoted days.</p>`,
+        `<div><h2>Claimed now</h2><table class="rp-claim"><thead><tr><th>Quote line</th><th class="n">Qty</th><th class="n">Ex GST</th></tr></thead><tbody>${grp('now').map(row).join('') || '<tr><td colspan="3">Nothing yet</td></tr>'}</tbody>` +
+          `<tfoot><tr><td colspan="2">Subtotal</td><td class="n">${money2(claim.now)}</td></tr><tr><td colspan="2">GST</td><td class="n">${money2(claim.gst)}</td></tr><tr class="tot"><td colspan="2">This claim, inc GST</td><td class="n">${money2(claim.total)}</td></tr></tfoot></table></div>`,
+        grp('hire').length ? `<div><h2>Equipment on hire, not yet claimed</h2><table class="rp-claim"><thead><tr><th>Quote line</th><th class="n">Quoted</th><th class="n">Ex GST</th></tr></thead><tbody>${grp('hire').map(row).join('')}</tbody><tfoot><tr><td colspan="2">${esc(hireFrom)} · billed at completion</td><td class="n">${money2(claim.hire)}</td></tr></tfoot></table></div>` : '',
+        grp('later').length ? `<div><h2>Still to come</h2><table class="rp-claim"><thead><tr><th>Quote line</th><th class="n">Qty</th><th class="n">Ex GST</th></tr></thead><tbody>${grp('later').map(row).join('')}</tbody><tfoot><tr><td colspan="2">Claimed when done</td><td class="n">${money2(claim.later)}</td></tr></tfoot></table></div>` : '',
+        `<table class="rp-skv"><tbody><tr><th>Approved quote, ex GST</th><td class="n">${money2(claim.quoteTotal)}</td></tr><tr><th>This claim, ex GST</th><td class="n">${money2(claim.now)}</td></tr><tr><th>Left to claim, ex GST</th><td class="n">${money2(round2(claim.quoteTotal - claim.now))}</td></tr></tbody></table>`
+      ].filter(Boolean), 'p-claim');
+    } else {
+      const items = [['Site set-up and moisture mapping', 'Done'], ...done.map(x => { const r = remInfo(x); return [`${r.what}${r.room ? ', ' + roomName(r.room) : ''} (${r.size})`, 'Done']; }), ...[...new Set(unitsIn.map(equipType))].map(t => [`${EQUIP[t].hire}: ${unitsIn.filter(x => equipType(x) === t).length} on hire from ${dayTxt || 'this visit'}`, 'Running'])];
+      flow('claim', 'Works done at this visit', [`<p class="rp-lede">What was done and what is running. Prices are on the progress claim the office sends.</p>`,
+        `<table><thead><tr><th>Item</th><th>Status</th></tr></thead><tbody>${items.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</tbody></table>`], 'p-claim');
+    }
+  }
+
+  if (rtype === 'setup') { setupPages(); return finish(); }
   if (works) { quotePages(); return finish(); }
 
   /* 1. cover */
@@ -7704,7 +8145,7 @@ function renderReportView() {
       sec.style.transform = `scale(${k})`;
       wrap.append(sec); box.append(wrap);
     }
-  });
+  }, st.reportKind || undefined);
   view.scrollTop = keep;
 }
 $('report-pages').addEventListener('click', e => {
@@ -7785,8 +8226,8 @@ function pickLogo(cb) {
    page boxes; published page -> save the self-contained HTML (printing is blocked there). */
 let reportSheet = null;
 /* The progress report a job offers: the viewed visit's type when it is a return visit, else the last visit's. */
-function progressKind() { const v = visitById(st.doc, viewedVisit()), vs = visitsOf(st.doc); return v.type !== 'initial' ? v.type : vs[vs.length - 1].type === 'final' ? 'final' : 'monitoring'; }
-const EXPORT_NAMES = { inspection: 'inspection-report', quote: 'quote', scope: 'scope-of-works', monitoring: 'monitoring-report', final: 'final-report' };
+function progressKind() { const v = visitById(st.doc, viewedVisit()), vs = visitsOf(st.doc); return v.type === 'monitoring' || v.type === 'final' ? v.type : vs[vs.length - 1].type === 'final' ? 'final' : 'monitoring'; }
+const EXPORT_NAMES = { inspection: 'inspection-report', quote: 'quote', scope: 'scope-of-works', setup: 'setup-report', monitoring: 'monitoring-report', final: 'final-report' };
 /* kind: 'inspection' | 'quote' | 'scope' | 'monitoring' | 'final'. Hosted: exportReport carries the kind and a file name. */
 async function exportReport(kind) {
   if (!st.doc) return;
@@ -8038,6 +8479,7 @@ function openExportSheet() {
     item('Inspection report (PDF)', 'For the insurer: findings, plan, rooms in 3D, evidence photos, schedules' + what, () => exportReport('inspection')),
     ...(pricesVisible ? [item('Quote (PDF)', quoteLines ? `The quotation on its own: the works on the plan, ${quoteLines} line${quoteLines > 1 ? 's' : ''}, totals, acceptance` + what : 'Place removals or equipment, or add lines in Scope & quote', () => exportReport('quote'), !quoteLines)] : []),
     item('Scope of works (PDF)', quoteLines ? 'For the crew: what to strip out and where the equipment goes, no prices' + what : 'Place removals or equipment, or add lines in Scope & quote', () => exportReport('scope'), !quoteLines),
+    ...(setupVisitOf(st.doc) ? [item('Setup report (PDF)', (pricesVisible && quoteOf(st.doc) ? 'Setup and progress claim: ' : 'Setup visit: ') + 'arrival photos, sign-off, equipment as installed, strip-out' + what, () => exportReport('setup'))] : []),
     ...(multi ? [item(pk === 'final' ? 'Final report (PDF)' : 'Monitoring report (PDF)', 'Drying progress over the visits, works completed' + (pk === 'final' ? ', sign-off' : '') + what, () => exportReport(pk))] : []),
     item('Job pack', HOST ? 'Everything for the report in one share: summary, plans, elevations, sheet, schedule, photos, notes' : 'One .zip: summary, plans, elevations, sheet, schedule, photos and plan.json', exportPack),
     item('Preview report', 'See every page and edit the report details first', () => setView('report')),
@@ -8134,7 +8576,19 @@ window.SecureScan = {
   /* Heights of the editor's own top and bottom bars, in CSS px (0 when hidden). */
   chromeHeights() { const h = id => { const e = $(id); return e.hidden || !e.offsetParent ? 0 : Math.round(e.getBoundingClientRect().height * 10) / 10; }; return { top: h('topbar'), bottom: h('toolbar') }; },
   /* The documents this editor can produce (reportHTML / reportLinks kinds; 'inspection' is accepted for 'initial'). */
-  reportKinds: ['initial', 'monitoring', 'final', 'quote', 'scope'],
+  reportKinds: ['initial', 'setup', 'monitoring', 'final', 'quote', 'scope'],
+  /* The setup visit (v1.8): where it stands ({ visit, steps: [{ key, label, done, detail }], ready, complete, ... } with
+     counts, no photos), and the progress claim from markup.quote (null without an approved quote or with prices hidden). */
+  setupStatus() {
+    if (!st.doc || !setupVisitOf(st.doc)) return null;
+    const S = setupStatus(st.doc);
+    return { visit: S.sv.id, date: S.sv.date, steps: S.steps, ready: S.ready, complete: S.complete, completedAt: S.s.completedAt || null,
+      installed: S.placed.map(x => x.id), notNeeded: S.skipped.map(x => ({ id: x.id, reason: x.notNeededReason || '' })), waiting: S.waiting.map(x => x.id),
+      arrivalPhotos: S.s.arrival.length, signoff: S.s.signoff ? { method: S.s.signoff.method, name: S.s.signoff.name || '', role: S.s.signoff.role || '', at: S.s.signoff.at || null, signed: !!S.s.signoff.signature } : null, stripOut: S.strip };
+  },
+  setupClaim() { if (!st.doc || !pricesVisible) return null; const c = setupClaim(st.doc); return c && { ...c, quote: { number: c.quote.number || null } }; },
+  /* Opens the setup checklist (starting the setup visit when the job has planned equipment and none yet). */
+  openSetup() { if (!st.doc) return false; if (!setupVisitOf(st.doc)) { if (!equipAll(st.doc.markup).some(isPlanned)) return false; startSetupVisit(''); } else if (!setupRecording(st.doc)) return false; if (st.view !== 'plan') setView('plan'); openSetupSheet(); return true; },
   /* Crew phones: hide every price (rates stay in the plan untouched). Returns the setting. */
   setPricesVisible(v) { pricesVisible = v !== false; if (st.doc) render(); return pricesVisible; },
   /* Removal references as drawn and scheduled, in document order: X1… for removals on a wall of the plan, F1… for

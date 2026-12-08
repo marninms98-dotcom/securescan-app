@@ -668,6 +668,7 @@ struct DocumentsSheet: View {
         case .initial: return "Readings, photos and the plan"
         case .quote: return "Priced scope of works"
         case .scope: return "What to remove and dry, no prices"
+        case .setup: return "Arrival, sign-off, equipment in place, progress claim"
         case .monitoring: return "Drying progress across visits"
         case .final: return "Final readings and sign-off"
         }

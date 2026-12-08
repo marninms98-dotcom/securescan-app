@@ -106,6 +106,9 @@ enum ScopeList {
     /// Equipment the scope proposes but nobody has put down yet.
     static func isPlanned(_ e: [String: Any]) -> Bool { (e["status"] as? String) == "planned" }
 
+    /// Planned at quoting but left out at the setup visit (editor v1.8): not on site.
+    static func isNotNeeded(_ e: [String: Any]) -> Bool { (e["status"] as? String) == "not_needed" }
+
     static func m2(_ v: Double) -> String { String(format: "%.2f", v) }
 
     /// `names`: the editor's wall names and removal tags cached after its last load
@@ -142,6 +145,7 @@ enum ScopeList {
         for e in markup["equipment"] as? [[String: Any]] ?? [] {
             guard let id = e["id"] as? String, let pos = Revisit.point(e["pos"]) else { continue }
             if let r = e["removed"], !(r is NSNull) { continue }          // taken away: no longer scope
+            if isNotNeeded(e) { continue }
             let type = (e["type"] as? String) ?? "other"
             perType[type, default: 0] += 1
             let label = (e["label"] as? String) ?? ""
