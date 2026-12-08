@@ -65,8 +65,18 @@ extension CaptureHUDModel {
         return m.words
     }
 
+    /// "Use this": mark the leak where the readings point (the model's hint), as a suspected source,
+    /// inside the wall when the hint is on one. The map re-solves from it and the spill plays out.
+    func useFoundSource() {
+        guard let p = modelHintPoint, let base = engine.shot(photo: false) else { return }
+        let hint = modelMarks.first { $0.style == .modelHint && $0.id.hasPrefix(MoistureMarks.prefix + "hint") }
+        let inWall = hint?.wallId != nil
+        persist(.source(base.aimed(at: p), cause: "Unknown", note: "Found from the readings", confirmed: false, inside: inWall))
+        showToast("Leak marked where the readings point")
+    }
+
     /// The second source's spot, for the chip's arrow.
-    var modelHintPoint: WorldVec? { modelMarks.first { $0.style == .modelHint }?.points.first }
+    var modelHintPoint: WorldVec? { modelMarks.first { $0.style == .modelHint && $0.id.hasPrefix(MoistureMarks.prefix + "hint") }?.points.first }
 
     // MARK: Suggestions
 

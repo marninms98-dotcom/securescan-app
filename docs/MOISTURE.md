@@ -397,6 +397,12 @@ drawn by `OverlayRenderer.modelBlocks`) and the AR walk-through simulation:
   shows once the wet front (1.1 m/s) has reached it, and the blocks at the front are lit. A leak in a
   wall shows water running down inside it on both faces (one face when the scoper set a side), with
   ripples where it comes out at the floor.
+- **Where the water went.** `story()` (JS and `MoistureStory.swift`): the leak and where it is, then per
+  room the wet floor, how far it reached from the leak, how high the walls are damp, and the readings
+  that back it (or "no readings here yet, so this is the model's guess"), then "Next:" and where to
+  measure. In the camera, tap the model chip to open it.
+- **Use this.** When the readings point at a leak nobody marked, the chip says so with an arrow, and
+  "Use this" marks a suspected leak there (inside the wall when the spot is on one).
 
 ## "Measure here next"
 

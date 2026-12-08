@@ -131,6 +131,17 @@ final class MoistureLiveTests: XCTestCase {
         XCTAssertEqual(ms.filter { $0.style == .modelFlow }.count, 2, "one streak per face of the wall")
     }
 
+    func testStoryTellsWhereTheWaterWent() {
+        let s = solve(marks)
+        let lines = s.story
+        XCTAssertFalse(lines.isEmpty)
+        XCTAssertTrue(lines[0].contains("inside"), "the burst pipe is inside the wall: \(lines[0])")
+        XCTAssertTrue(lines.contains { $0.contains("wet floor about") }, "a room's wet floor is told")
+        XCTAssertTrue(lines.contains { $0.range(of: "reading", options: .caseInsensitive) != nil })
+        if s.result.nextReading() != nil { XCTAssertTrue(lines.last?.hasPrefix("Next: ") ?? false) }
+        XCTAssertEqual(lines, s.result.story(), "the same story every time for the same readings")
+    }
+
     func testTravelDistanceGrowsAwayFromTheLeak() {
         let r = solve(marks).result
         let t = r.travelDistance()

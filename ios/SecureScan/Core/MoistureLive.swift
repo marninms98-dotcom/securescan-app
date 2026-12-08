@@ -343,10 +343,12 @@ final class MoistureSolve {
     let inputsHash: String
     let cellSize: Double
     let millis: Double
+    /// "Where the water went" in plain words (MoistureStory.swift).
+    let story: [String]
 
-    init(result: MoistResult, report: MoistReport, draw: MoistureDraw, inputsHash: String, cellSize: Double, millis: Double) {
+    init(result: MoistResult, report: MoistReport, draw: MoistureDraw, inputsHash: String, cellSize: Double, millis: Double, story: [String] = []) {
         self.result = result; self.report = report; self.draw = draw; self.inputsHash = inputsHash
-        self.cellSize = cellSize; self.millis = millis
+        self.cellSize = cellSize; self.millis = millis; self.story = story
     }
 
     /// Solve a plan (pure; call off the main thread).
@@ -357,7 +359,7 @@ final class MoistureSolve {
         let rep = r.report()
         let d = MoistureDraw.build(r)
         return MoistureSolve(result: r, report: rep, draw: d, inputsHash: MoisturePlan.inputsHash(input), cellSize: options.cellSize,
-                             millis: Date().timeIntervalSince(t0) * 1000)
+                             millis: Date().timeIntervalSince(t0) * 1000, story: r.story())
     }
 
     var readingCount: Int { result.input.readings.filter { $0.kind == .reading }.count }
