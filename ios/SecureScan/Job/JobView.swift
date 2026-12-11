@@ -168,6 +168,20 @@ final class JobViewModel: ObservableObject {
         }
     }
 
+    /// The completion checklist's "Record voiceover" / "Stop recording" button
+    /// (editor v1.10): same recorder as the dock's mic. Returns whether it is
+    /// recording now, for the editor's button.
+    func toggleRecordNoteFromEditor() async -> Bool {
+        let recorder = VoiceRecorder.shared
+        if recorder.isRecordingJob(folder) {
+            recorder.stop()
+            processVoice()
+        } else if !recorder.isRecording {
+            _ = await recorder.start(folder: folder)
+        }
+        return recorder.isRecordingJob(folder)
+    }
+
     /// Finishes cut-off recordings, then transcribes every recording that is
     /// waiting, merging the notes into plan.json (the editor reloads).
     func processVoice() {
@@ -671,6 +685,7 @@ struct DocumentsSheet: View {
         case .setup: return "Arrival, sign-off, equipment in place, progress claim"
         case .monitoring: return "Drying progress across visits"
         case .final: return "Final readings and sign-off"
+        case .completion: return "Finished work photos, your account, client sign-off"
         }
     }
 
@@ -727,6 +742,17 @@ struct EditorContainer: UIViewControllerRepresentable {
         vc.onClose = onClose
         let model = vm
         vc.onSaved = { address, jobRef in model.editorSaved(address: address, jobRef: jobRef) }
+        // Completion visit (editor v1.10): the checklist's voiceover and room scan buttons.
+        vc.onRecordVoice = { [weak vc] in
+            Task { @MainActor in
+                let recording = await model.toggleRecordNoteFromEditor()
+                vc?.sendVoiceState(recording: recording)
+            }
+        }
+        vc.onScanRooms = { [weak vc] in
+            if model.canReturnVisit { model.openReturnVisit() }
+            else { Task { @MainActor in _ = await vc?.startRemeasure() } }
+        }
         vm.editor = vc
         vc.onReady = { kinds, hides in
             model.documentKinds = kinds

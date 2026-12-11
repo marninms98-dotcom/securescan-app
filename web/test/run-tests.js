@@ -27,6 +27,7 @@ const os = require('os');
 fs.mkdirSync(OUT, { recursive: true });
 const results = [];
 async function test(name, fn) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   try { await fn(); results.push([true, name]); console.log('  PASS ' + name); }
   catch (e) { results.push([false, name, e]); console.log('  FAIL ' + name + '\n       ' + (e && e.stack || e).toString().split('\n').slice(0, 4).join('\n       ')); }
 }
@@ -1640,7 +1641,7 @@ async function checkRendering(page, doc, name) {
   });
   await test('scope of works: its own kind, never priced; reportKinds lists the documents', async () => {
     await load(page, SMALL);
-    assert.deepStrictEqual(await page.evaluate(() => SecureScan.reportKinds), ['initial', 'setup', 'monitoring', 'final', 'quote', 'scope']);
+    assert.deepStrictEqual(await page.evaluate(() => SecureScan.reportKinds), ['initial', 'setup', 'monitoring', 'final', 'completion', 'quote', 'scope']);
     const [html, links] = await page.evaluate(() => [SecureScan.reportHTML('scope'), SecureScan.reportLinks('scope')]);
     const r = await checkReport(html, links, 'scope-small');
     const text = await r.q.$eval('body', e => e.innerText);
@@ -1724,7 +1725,7 @@ async function checkRendering(page, doc, name) {
     assert.deepStrictEqual(await page.evaluate(() => SecureScan.removalRefs()), [{ id: 'x1', tag: 'X1' }, { id: 'x2', tag: 'X2' }, { id: 'x3', tag: 'F1' }]);
     const names = await page.evaluate(() => SecureScan.wallNames());
     assert.ok(Object.keys(names).length >= 3 && Object.values(names).every(v => /^Wall [A-Z]$/.test(v)) && names.w7, JSON.stringify(names));
-    assert.deepStrictEqual(await page.evaluate(() => SecureScan.reportKinds), ['initial', 'setup', 'monitoring', 'final', 'quote', 'scope']);
+    assert.deepStrictEqual(await page.evaluate(() => SecureScan.reportKinds), ['initial', 'setup', 'monitoring', 'final', 'completion', 'quote', 'scope']);
   });
   await test('affected areas keep fields the app writes (visit, takenAt, source) and unknown keys, through load, edits and save', async () => {
     const d = clone(SMALL);
@@ -2484,6 +2485,153 @@ async function checkRendering(page, doc, name) {
     p = await plan(pg);
     const u2 = p.markup.equipment.find(x => x.id === 'u2');
     assert.strictEqual(u2.status, 'planned'); assert.deepStrictEqual(u2.pos, d.markup.equipment[1].pos); assert.strictEqual(u2.photos, undefined);
+    assert.deepStrictEqual(pg.errors, []);
+    await pg.context().close();
+  });
+
+  /* ---------- v1.10: the completion visit and the completion report ---------- */
+  const completionDoc = () => {
+    const d = setupDoc(), at = d.markup.readings.find(r => isFinite((r.pos || [])[0])).pos;
+    d.markup.visits = [{ id: 'v1', n: 1, type: 'initial', label: 'Initial assessment', date: '2026-12-04', by: '' }, { id: 'v2', n: 2, type: 'setup', label: 'Setup visit', date: '2026-12-08', by: 'Jean' }];
+    d.markup.currentVisit = 'v2';
+    d.markup.setup = { visit: 'v2', startedAt: '2026-12-08T01:00:00Z', completedAt: '2026-12-08T03:00:00Z', arrival: [], stripOut: 'later' };
+    for (const u of d.markup.equipment) { delete u.status; u.placed = 'v2'; u.wasPlanned = true; u.placedAt = '2026-12-08T02:00:00Z'; }
+    d.markup.removals = [{ id: 'x9', item: 'flooring', area: [[at[0] - 0.3, at[1] - 0.3], [at[0] + 0.3, at[1] - 0.3], [at[0] + 0.3, at[1] + 0.3], [at[0] - 0.3, at[1] + 0.3]], floorType: 'carpet', underlay: true, status: 'proposed', visit: 'v1', note: '' }];
+    return d;
+  };
+  await test('v1.10: completion visit end to end: readings reason, units collected or left, photos taken and uploaded, strip-out, typed account, sign-off, report', async () => {
+    const pg = await openPage(browser, PHONE);
+    await load(pg, completionDoc());
+    assert.strictEqual(await pg.evaluate(() => SecureScan.completionStatus()), null, 'no completion visit yet');
+    assert.strictEqual(await pg.textContent('#setup-cta'), 'Complete the job');
+    await pg.click('#setup-cta'); await pg.waitForTimeout(150);
+    await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
+    let S = await pg.evaluate(() => SecureScan.completionStatus());
+    assert.strictEqual(S.ready, false); assert.deepStrictEqual(S.waiting, ['u1', 'u2', 'u3']);
+    assert.ok(S.points > 0 && S.pointsMeasured === 0, 'points to re-measure');
+    await pg.click('[data-act=complete]'); await pg.waitForTimeout(150);
+    assert.strictEqual((await pg.evaluate(() => SecureScan.completionStatus())).complete, false, 'refuses until every step is done');
+    // 1. readings: the reason when points could not be reached
+    await pg.click('[data-act=readings-note]'); await pg.waitForTimeout(150);
+    await pg.click('#sheet .chip:has-text("Lined over already")');
+    await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
+    // 2. equipment: two collected with a photo, one left on site
+    await choose(pg, '[data-act=collect][data-id=u1]');
+    await choose(pg, '[data-act=collect][data-id=u2]');
+    await pg.click('[data-act=leave][data-id=u3]'); await pg.waitForTimeout(150);
+    await pg.click('#sheet .chip:has-text("Still drying")');
+    await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
+    // 3. photos: one taken, two chosen from the phone at once; the strip-out finished with a photo
+    await choose(pg, '[data-act=take-photo]');
+    const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-act=upload-photos]')]);
+    assert.ok(fc.isMultiple(), 'upload takes several photos');
+    await fc.setFiles([setupPhoto, setupPhoto]); await pg.waitForTimeout(400);
+    await choose(pg, '[data-act=strip-done][data-id=x9]');
+    // 4. explain: typed in a browser
+    await pg.click('[data-act=type-note]'); await pg.waitForTimeout(150);
+    await pg.fill('#sheet textarea', 'Dried out to goal. Lifted the carpet and underlay by the vanity, collected two air movers.');
+    await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
+    // 5. sign-off, signed with a finger
+    await pg.click('[data-act=signoff]'); await pg.waitForTimeout(150);
+    assert.ok((await pg.textContent('#sheet')).includes('has finished the works described in this report'), 'completion wording');
+    await pg.fill('#sheet input[placeholder="Full name"]', 'Jo Client');
+    const box = await pg.locator('#sheet .su-pad').boundingBox();
+    await pg.mouse.move(box.x + 40, box.y + 60); await pg.mouse.down(); await pg.mouse.move(box.x + 200, box.y + 40, { steps: 6 }); await pg.mouse.move(box.x + 260, box.y + 80, { steps: 6 }); await pg.mouse.up();
+    await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
+    S = await pg.evaluate(() => SecureScan.completionStatus());
+    assert.strictEqual(S.ready, true, JSON.stringify(S.steps));
+    assert.deepStrictEqual(S.collected, ['u1', 'u2']); assert.deepStrictEqual(S.leftOnSite, [{ id: 'u3', reason: 'Still drying' }]);
+    assert.strictEqual(S.photos, 3); assert.strictEqual(S.notes.length, 1); assert.strictEqual(S.signoff.signed, true);
+    await pg.click('[data-act=complete]'); await pg.waitForTimeout(250);
+    S = await pg.evaluate(() => SecureScan.completionStatus());
+    assert.ok(S.complete && S.completedAt);
+    const p = await plan(pg), v = p.markup.visits;
+    assert.deepStrictEqual(v.map(x => x.type), ['initial', 'setup', 'final']); assert.strictEqual(v[2].label, 'Completion visit');
+    const u1 = p.markup.equipment.find(x => x.id === 'u1'), u3 = p.markup.equipment.find(x => x.id === 'u3');
+    assert.strictEqual(u1.removed, v[2].id); assert.ok(u1.photos.some(x => x.stage === 'removed' && x.visit === v[2].id));
+    assert.strictEqual(u3.removed, undefined);
+    assert.deepStrictEqual(p.markup.completion.photos.map(x => x.from), ['camera', 'library', 'library']);
+    assert.strictEqual(p.markup.completion.counts.collected, 2);
+    assert.strictEqual(p.markup.removals[0].status, 'done'); assert.strictEqual(p.markup.removals[0].doneVisit, v[2].id);
+    const html = await pg.evaluate(() => SecureScan.reportHTML('completion'));
+    for (const want of ['Completion Report', 'Completion visit', 'In the technician', 'Dried out to goal', 'Final moisture readings', 'Equipment collected', 'Left on site: Still drying', 'Works completed', 'The finished work', 'Client sign-off', 'Jo Client', 'Lined over already'])
+      assert.ok(html.includes(want), 'report has ' + want);
+    assert.ok(html.includes('Completion Report and Final Claim') && html.includes('Progress claim 2 (final)'), 'office phone: the final claim is in the report');
+    assert.ok(!/\sstyle="/.test(html), 'no inline styles');
+    await pg.evaluate(() => SecureScan.setPricesVisible(false));
+    const crew = await pg.evaluate(() => SecureScan.reportHTML('completion'));
+    assert.ok(!crew.includes('$') && !crew.includes('Progress claim 2'), 'crew phone: no prices in the completion report');
+    assert.strictEqual(await pg.evaluate(() => SecureScan.completionClaim()), null);
+    await pg.evaluate(() => SecureScan.setPricesVisible(true));
+    const links = await pg.evaluate(() => SecureScan.reportLinks('completion'));
+    assert.ok(links.pages >= 5, 'pages: ' + links.pages);
+    assert.ok(!(await pg.isVisible('#setup-cta')), 'no button once the job is complete');
+    assert.deepStrictEqual(pg.errors, []);
+    await pg.context().close();
+  });
+
+  await test('v1.10: completion visit in the app: voiceover and room scan go to the phone; a reload from the phone keeps the checklist open', async () => {
+    const pg = await openPage(browser, HOSTED_SIZE, { hosted: true });
+    const d = completionDoc();
+    d.markup.visits.push({ id: 'v3', n: 3, type: 'monitoring', label: 'Monitoring visit', date: await pg.evaluate(() => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); }), by: '' });
+    d.markup.currentVisit = 'v3';
+    await load(pg, d);
+    assert.ok(await pg.evaluate(() => SecureScan.openCompletion()));
+    let p = await plan(pg);
+    assert.deepStrictEqual(p.markup.visits.map(x => x.type), ['initial', 'setup', 'final'], "today's return visit from the camera screen becomes the completion visit");
+    await pg.click('[data-act=scan-rooms]'); await pg.waitForTimeout(150);
+    await pg.click('[data-act=record]'); await pg.waitForTimeout(150);
+    const msgs = await pg.evaluate(() => window.__msgs.map(m => m.type));
+    assert.ok(msgs.includes('scanRooms') && msgs.includes('recordVoice'), msgs.join(','));
+    assert.strictEqual(await pg.textContent('[data-act=record]'), 'Stop recording');
+    assert.strictEqual(await pg.getAttribute('#sheet .co-talk', 'data-talk'), 'on', 'talk-as-you-go bar shows recording');
+    assert.strictEqual(await pg.textContent('[data-act=talk]'), 'Stop');
+    await pg.evaluate(() => SecureScan.voiceState({ recording: false }));
+    assert.strictEqual(await pg.textContent('[data-act=record]'), 'Record voiceover');
+    // the phone merges the transcript (no visit on it) and reloads the plan: the note counts, the sheet stays
+    p = await plan(pg);
+    p.markup.notes = [...(p.markup.notes || []), { id: 'nv', t: new Date(Date.now() + 5000).toISOString(), text: 'All dry. Air movers out.', source: 'voice', audio: 'audio/009.m4a', edited: false }];
+    await load(pg, p);
+    assert.ok(await sheetOpen(pg), 'checklist still open');
+    const S = await pg.evaluate(() => SecureScan.completionStatus());
+    assert.strictEqual(S.steps.find(x => x.key === 'explain').done, true);
+    assert.ok((await pg.textContent('#sheet')).includes('All dry. Air movers out.'));
+    assert.deepStrictEqual(pg.errors, []);
+    await pg.context().close();
+  });
+  await test('v1.10: the final claim: claim 1 lines shown as billed, hire for the unit-days used, check-up and removal, strip-out finished later; office can leave a line off', async () => {
+    const pg = await openPage(browser, PHONE);
+    const d = completionDoc();
+    d.markup.visits.push({ id: 'v3', n: 3, type: 'monitoring', label: 'Check-up', date: '2026-12-10', by: 'Jean' },
+      { id: 'v4', n: 4, type: 'final', label: 'Completion visit', date: '2026-12-13', by: 'Jean' });
+    d.markup.currentVisit = 'v4';
+    d.markup.setup.counts = { installed: 3, notNeeded: 0, arrivalPhotos: 1, stripOut: 'later' };
+    const [u1, u2, u3] = d.markup.equipment; u1.removed = 'v4'; u2.removed = 'v4'; u3.removed = 'v3';
+    d.markup.removals[0].status = 'done'; d.markup.removals[0].doneVisit = 'v4';
+    d.markup.completion = { visit: 'v4', startedAt: '2026-12-13T01:00:00Z', by: 'Jean', photos: [], leftOnSite: {} };
+    await load(pg, d);
+    const c1 = await pg.evaluate(() => SecureScan.setupClaim());
+    assert.strictEqual(c1.now, 180, 'claim 1 stays as billed: the strip-out finished later does not move it');
+    let c = await pg.evaluate(() => SecureScan.completionClaim());
+    const by = Object.fromEntries(c.lines.map(l => [l.line_id, l]));
+    assert.strictEqual(by.l1.group, 'before');
+    assert.strictEqual(by.l2.amount, 550); assert.strictEqual(by.l3.amount, 180);
+    assert.strictEqual(by.l4.qty, 5); assert.strictEqual(by.l4.amount, 400);
+    assert.strictEqual(by.l5.qty, 7); assert.strictEqual(by.l5.amount, 189); assert.ok(/13 under the quote/.test(by.l5.note), by.l5.note);
+    assert.strictEqual(by.l6.qty, 10); assert.strictEqual(by.l6.amount, 35);
+    assert.strictEqual(by.l7.amount, 180); assert.ok(!by.l7.check); assert.strictEqual(by.l8.amount, 180);
+    assert.strictEqual(c.claimed, 180); assert.strictEqual(c.now, 1714); assert.strictEqual(c.gst, 171.4); assert.strictEqual(c.total, 1885.4);
+    assert.strictEqual(c.notBilled, 351); assert.strictEqual(c.quoteTotal, 2245); assert.strictEqual(c.jobDays, 5);
+    const html = await pg.evaluate(() => SecureScan.reportHTML('completion'));
+    for (const want of ['Progress claim 2 (final)', 'Billed on progress claim 1', '$1,714.00', '$1,885.40', '7 unit-days on hire'])
+      assert.ok(html.includes(want), 'claim page has ' + want);
+    // the office leaves the check-up off; a longer hire than quoted bills the quoted days only
+    const p = await plan(pg); p.markup.completion.claimOverride = { l7: 'none' };
+    p.markup.visits[1].date = '2026-12-01';
+    await load(pg, p);
+    c = await pg.evaluate(() => SecureScan.completionClaim());
+    const b2 = Object.fromEntries(c.lines.map(l => [l.line_id, l]));
+    assert.strictEqual(b2.l7.group, 'none'); assert.strictEqual(b2.l4.qty, 5); assert.ok(/7 over the quote/.test(b2.l4.note), b2.l4.note);
     assert.deepStrictEqual(pg.errors, []);
     await pg.context().close();
   });

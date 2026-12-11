@@ -14,7 +14,7 @@ final class ScopeTests: XCTestCase {
 
     func testDocumentsWithPricesHidden() {
         XCTAssertEqual(DocumentKind.offered(visitCount: 1, lastVisitType: nil, pricesVisible: false), [.initial, .scope])
-        XCTAssertEqual(DocumentKind.offered(visitCount: 2, lastVisitType: "final", pricesVisible: false), [.initial, .scope, .final])
+        XCTAssertEqual(DocumentKind.offered(visitCount: 2, lastVisitType: "final", pricesVisible: false), [.initial, .scope, .completion, .final])
         XCTAssertEqual(DocumentKind.offered(visitCount: 1, lastVisitType: nil, pricesVisible: true), [.initial, .quote])
         // Never the quote with prices hidden.
         XCTAssertFalse(DocumentKind.available(.quote, editorKinds: ["quote"], editorHidesPrices: true, pricesVisible: false))

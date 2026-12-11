@@ -146,6 +146,24 @@ enum SyncPlanSanitizer {
             }
             markup["setup"] = setup
         }
+        // Completion visit (editor v1.10): the finished-work photos and the
+        // client's signature. (Collection photos live on the equipment above.)
+        if var completion = markup["completion"] as? [String: Any] {
+            if let photos = completion["photos"] as? [[String: Any]] {
+                completion["photos"] = photos.enumerated().map { idx, entry in
+                    let pid = (entry["id"] as? String) ?? ""
+                    return sanitizePhotoEntry(entry, defaultID: pid.isEmpty ? "completion-photo-\(idx + 1)" : "completion-\(pid)",
+                                              fileExists: fileExists, writeFile: writeFile)
+                }
+            }
+            if var signoff = completion["signoff"] as? [String: Any],
+               let sig = signoff["signature"] as? [String: Any] {
+                signoff["signature"] = sanitizePhotoEntry(sig, defaultID: "completion-signature",
+                                                          fileExists: fileExists, writeFile: writeFile)
+                completion["signoff"] = signoff
+            }
+            markup["completion"] = completion
+        }
         if var brand = markup["brand"] as? [String: Any],
            let logo = brand["logo"] as? String, isDataImageURL(logo) {
             if let rel = resolvePhotoPath(dataURL: logo, explicitFile: brand["logoFile"] as? String,
@@ -373,6 +391,15 @@ enum SyncPlanSanitizer {
                 setup["signoff"] = signoff
             }
             markup["setup"] = setup
+        }
+        if var completion = markup["completion"] as? [String: Any] {
+            if completion["photos"] != nil { completion["photos"] = hydrateEntries(completion["photos"]) }
+            if var signoff = completion["signoff"] as? [String: Any], var sig = signoff["signature"] as? [String: Any] {
+                if let h = hydratePhoto(sig["photo"]) { sig["photo"] = h }
+                signoff["signature"] = sig
+                completion["signoff"] = signoff
+            }
+            markup["completion"] = completion
         }
         if var brand = markup["brand"] as? [String: Any], let h = hydratePhoto(brand["logo"]) {
             brand["logo"] = h
