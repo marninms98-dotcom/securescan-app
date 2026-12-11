@@ -515,7 +515,8 @@ struct SignaturePad: View {
                     .stroke(Color.black, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
                 }
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
+                // High priority so a finger stroke draws instead of scrolling the form.
+                .highPriorityGesture(DragGesture(minimumDistance: 0)
                     .onChanged { v in current.append(v.location) }
                     .onEnded { _ in
                         if !current.isEmpty { strokes.append(current.count == 1 ? [current[0], current[0]] : current) }
