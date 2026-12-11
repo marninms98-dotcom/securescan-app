@@ -341,6 +341,7 @@ struct JobView: View {
     @State private var scanning = false
     @State private var scanUseClassic = false
     @State private var showWalkthrough = false
+    @State private var showClientForms = false
 
     init(jobID: UUID) {
         _vm = StateObject(wrappedValue: JobViewModel(jobID: jobID))
@@ -400,6 +401,9 @@ struct JobView: View {
             vm.moisture.refresh()
             let env = ProcessInfo.processInfo.environment
             if env["SECURESCAN_PREVIEW"] == "revisit" { vm.showRevisit = true }
+            if env["SECURESCAN_PREVIEW"]?.hasPrefix("clientforms") == true {
+                Task { try? await Task.sleep(nanoseconds: 1_500_000_000); showClientForms = true }
+            }
             if env["SECURESCAN_PREVIEW"] == "documents" {
                 Task { try? await Task.sleep(nanoseconds: 1_500_000_000); showDocuments = true }
             }
@@ -413,6 +417,9 @@ struct JobView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .pricesVisibleChanged)) { _ in
             vm.pricesVisible = PriceLock.pricesVisible
+        }
+        .sheet(isPresented: $showClientForms) {
+            if let link = SyncCenter.shared.link(for: vm.jobID) { ClientFormsView(jobID: link.jobID) }
         }
         .sheet(isPresented: $showDocuments) {
             DocumentsSheet(vm: vm) { choice in
@@ -562,6 +569,7 @@ struct JobView: View {
             Button { showDocuments = true } label: { Label("Documents", systemImage: "doc.text") }
                 .disabled(!vm.hasPlan)
             SyncMenuItems(jobID: vm.jobID)  // SecureSuite sync hook
+            ClientFormsMenuItem(jobID: vm.jobID) { showClientForms = true }
             Divider()
             Button { tab = .items } label: { Label("All items", systemImage: "list.bullet") }
             Button { tab = .files } label: { Label("Job details", systemImage: "info.circle") }

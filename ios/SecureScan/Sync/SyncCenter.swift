@@ -354,6 +354,54 @@ final class SyncCenter: ObservableObject {
         }
     }
 
+    // MARK: Client forms (waivers and the Authority to Proceed)
+
+    /// The forms, signed copies and open links for a linked SecureSuite job.
+    func clientForms(jobID: String) async throws -> ClientFormsState {
+        #if DEBUG
+        if fake != nil { try? await Task.sleep(nanoseconds: 300_000_000); return FakeCloud.clientForms }
+        #endif
+        let raw = try await clientFormsCall("ops-api?action=job_waivers&job_id=\(jobID)", body: nil)
+        guard let state = ClientForms.parse(raw) else { throw SyncError.badResponse }
+        return state
+    }
+
+    /// Signed in person: the server renders the PDF and files it on the job.
+    func submitClientForm(_ body: [String: Any]) async throws {
+        #if DEBUG
+        if fake != nil { try? await Task.sleep(nanoseconds: 600_000_000); return }
+        #endif
+        _ = try await clientFormsCall("ops-api?action=submit_job_waiver", body: body)
+    }
+
+    /// A link for the client to sign on their own phone. Sends nothing itself.
+    func makeClientFormLink(_ body: [String: Any]) async throws -> ClientFormLinkMade {
+        #if DEBUG
+        if fake != nil { try? await Task.sleep(nanoseconds: 400_000_000); return FakeCloud.linkMade }
+        #endif
+        let raw = try await clientFormsCall("ops-api?action=create_waiver_link", body: body)
+        guard let made = ClientForms.parseLinkMade(raw) else { throw SyncError.badResponse }
+        return made
+    }
+
+    func stopClientFormLink(_ linkID: String) async throws {
+        #if DEBUG
+        if fake != nil { return }
+        #endif
+        _ = try await clientFormsCall("ops-api?action=cancel_waiver_link", body: ["link_id": linkID])
+    }
+
+    private func clientFormsCall(_ pathQuery: String, body: [String: Any]?) async throws -> Any? {
+        guard let client else { throw SyncError.notConfigured }
+        guard signedIn else { throw SyncError.notSignedIn }
+        do {
+            return try await SyncEngine.shared.clientFormsCall(pathQuery, body: body, client: client)
+        } catch {
+            if SyncError.wrap(error) == .notSignedIn { signedOut() }
+            throw error
+        }
+    }
+
     /// Stamps `submittedAt` on `plan.json` (serialized on MoistureJob.planIO) and kicks an immediate upload to SecureSuite.
     func submitJobToOffice(_ id: UUID) {
         let url = JobFiles.folder(for: id).planURL
