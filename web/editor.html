@@ -80,6 +80,29 @@ body.embedded #stage #hint { top: auto; bottom: 66px; }     /* embedded: above t
 .su-sum { font-size: 15px; line-height: 1.45; }
 .su-go { width: 100%; margin-top: 10px; min-height: 52px; font-size: 17px; }
 .su-fin .btn.wait { opacity: .5; }
+#sheet.co .co-q { padding: 10px 12px; margin: 8px 0; border-radius: 12px; background: #F8FAFC; border: 1px solid rgba(30, 48, 58, 0.10); }
+#sheet.co .co-q.on { background: #FEF2F2; border-color: rgba(220, 38, 38, 0.35); }
+#sheet.co .co-qhead { display: flex; align-items: center; gap: 10px; }
+#sheet.co .co-qhead b { flex: 1; font-size: 15px; line-height: 20px; }
+#sheet.co .co-ans { margin: 6px 0 0 34px; font-size: 13.5px; line-height: 19px; color: #334155; }
+#sheet.co .co-rec { display: block; margin: 4px 0 0 34px; color: #DC2626; font-size: 12.5px; }
+#sheet.co .co-pblock { margin-top: 10px; }
+#sheet.co .co-talk { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin: 0 0 12px; border-radius: 12px; background: #F1F5F9; border: 1px solid rgba(30, 48, 58, 0.12); }
+#sheet.co .co-talk > div { flex: 1; min-width: 0; }
+#sheet.co .co-talk b { display: block; font-size: 15px; }
+#sheet.co .co-talk small { display: block; color: #475569; font-size: 12.5px; line-height: 17px; margin-top: 2px; }
+#sheet.co .co-talk.on { background: #FEF2F2; border-color: rgba(220, 38, 38, 0.35); }
+#sheet.co .co-talk.on b::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #DC2626; margin-right: 7px; vertical-align: 1px; animation: coPulse 1.2s ease-in-out infinite; }
+@keyframes coPulse { 50% { opacity: 0.3; } }
+.co-photos { padding-top: 10px; }
+.co-ph { position: relative; flex: none; padding: 0; border: 0; background: none; width: 96px; text-align: left; }
+.co-ph img { width: 96px; height: 96px; }
+.co-ph span { display: block; font-size: 11.5px; color: #4a5060; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-big { display: block; width: 100%; max-height: 46vh; object-fit: contain; border-radius: 10px; background: #f3f4f7; margin-bottom: 8px; }
+.co-note { margin: 8px 0 0 38px; padding: 8px 12px; background: #f6f7fa; border-radius: 10px; border-left: 3px solid var(--accent); }
+.co-note small { display: block; color: #6a7080; font-size: 12px; }
+.co-note p { margin: 3px 0 0; font-size: 14.5px; line-height: 1.4; }
+.su-step > .co-note + .actions { margin-top: 6px; }
 #visit-chip .dot { width: 8px; height: 8px; border-radius: 4px; background: #5ec27f; flex: none; }
 #visit-chip small { font-weight: 500; color: #c9cdd8; font-size: 13px; }
 #visit-chip.past { left: 0; right: 0; top: 0; max-width: none; border-radius: 0; background: #fbf0d9; color: #5c3d00; justify-content: space-between; padding: 0 6px 0 14px; }
@@ -327,6 +350,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 .rp-sfig figcaption { padding-top: 4px; font-size: 8.5px; line-height: 1.35; }
 .rp-sfig figcaption b { display: block; color: var(--dark); }
 .rp-sfig figcaption span { color: var(--mut); }
+.rp-coverph { display: block; margin: 0 auto; border-radius: 4px; object-fit: cover; }
 .rp-sword { margin: 8px 0 12px; padding: 10px 14px; border-left: 3px solid var(--acc); background: var(--faint); font-size: 10px; line-height: 1.5; }
 .rp-skv { margin: 6px 0 12px; }
 .rp-skv th { text-align: left; width: 34%; color: var(--sub); font-weight: 600; }
@@ -682,6 +706,7 @@ input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color:
 <input type="file" id="file-plan" accept="application/json,.json" hidden>
 <input type="file" id="file-glb" accept=".glb,model/gltf-binary" hidden>
 <input type="file" id="file-photo" accept="image/*" capture="environment" hidden>
+<input type="file" id="file-photos" accept="image/*" multiple hidden>
 <input type="file" id="file-logo" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden>
 <div id="print-root"></div>
 <script type="application/json" id="demo-large">
@@ -6804,6 +6829,7 @@ function flushSave(force) {
 function post(msg) { try { HOST.postMessage(msg); } catch (e) { toast('Could not reach the app'); } }
 
 function loadDoc(raw) {
+  const coOpen = !$('sheet').hidden && $('sheet').classList.contains('co');
   const doc = normaliseDoc(clone(raw));
   st.doc = doc; st.geo = buildGeometry(doc);
   st.undo = []; st.redo = []; st.selected = null; st.draftItem = null; st.cam = { plan: null, elev: null };
@@ -6813,6 +6839,7 @@ function loadDoc(raw) {
   closeSheet(false);
   $('empty').hidden = true;
   render();
+  if (coOpen && completionRecording(st.doc)) openCompletionSheet();
   return true;
 }
 
@@ -7339,6 +7366,7 @@ function openSheet(title, sub, body, { onDone, onDelete, doneLabel = 'Done', can
   st.draftItem = draft || null;
   const sh = $('sheet');
   sh.textContent = '';
+  sh.classList.remove('co');
   sh.append(el('div', { class: 'grab' }), el('div', { class: 'sh-title', text: title }));
   if (sub) sh.append(el('div', { class: 'sh-sub', text: sub }));
   sh.append(...[].concat(body));
@@ -7683,9 +7711,16 @@ function setHostChrome(o) {
 const chipOverStage = () => !hostChrome.embedded && !!st.doc && (st.view === 'plan' || st.view === 'elev');
 function updateSetupCta() {
   const b = $('setup-cta'), d = st.doc;
-  const show = !!d && st.view === 'plan' && !viewingPast() && (setupRecording(d) ? !setupOf(d).completedAt : !setupVisitOf(d) && equipAll(d.markup).some(isPlanned));
-  b.hidden = !show;
-  if (!show) return;
+  const base = !!d && st.view === 'plan' && !viewingPast();
+  const setupShow = base && (setupRecording(d) ? !setupOf(d).completedAt : !setupVisitOf(d) && equipAll(d.markup).some(isPlanned));
+  const coShow = base && !setupShow && (completionRecording(d) ? !completionOf(d).completedAt : completionDue(d) && !(setupRecording(d) && !setupOf(d).completedAt));
+  b.hidden = !setupShow && !coShow;
+  if (b.hidden) return;
+  if (coShow) {
+    if (completionRecording(d)) { const S = completionStatus(d); b.textContent = `Completion visit · ${S.doneCount} of 3`; b.dataset.mode = 'co-open'; }
+    else { b.textContent = 'Complete the job'; b.dataset.mode = 'co-start'; }
+    return;
+  }
   if (setupRecording(d)) { const S = setupStatus(d); b.textContent = `Setup checklist · ${S.doneCount} of 4`; b.dataset.mode = 'open'; }
   else { b.textContent = 'Start the setup visit'; b.dataset.mode = 'start'; }
 }
@@ -7722,15 +7757,17 @@ function updateVisitChip() {
   } else {
     chip.append(el('span', { text: `Visit ${v.n}` + (visitDayLabel(v) ? ' · ' + visitDayLabel(v) : '') }));
     if (v.type === 'setup') { const S = setupStatus(st.doc); chip.append(el('small', { text: S.complete ? 'setup complete' : `${S.doneCount} of 4 steps` })); }
+    else if (completionRecording(st.doc)) { const S = completionStatus(st.doc); chip.append(el('small', { text: S.complete ? 'job complete' : `${S.doneCount} of 3 steps` })); }
     else if (multi && visitIdx(st.doc, v.id) > 0) { const p = remeasureProgress(st.doc); chip.append(el('small', { text: `${p.done} of ${p.total} re-measured` })); }
     chip.setAttribute('aria-label', 'Visits');
   }
 }
-$('setup-cta').addEventListener('click', () => { if (!st.doc) return; if ($('setup-cta').dataset.mode === 'start') openStartSetupSheet(); else openSetupSheet(); });
+$('setup-cta').addEventListener('click', () => { if (!st.doc) return; const mode = $('setup-cta').dataset.mode; if (mode === 'start') openStartSetupSheet(); else if (mode === 'co-start') openStartCompletionSheet(); else if (mode === 'co-open') openCompletionSheet(); else openSetupSheet(); });
 $('visit-chip').addEventListener('click', () => {
   if (!st.doc) return;
   if (viewingPast()) { st.viewVisit = null; st.selected = null; render(); return; }
   if (setupRecording(st.doc)) return openSetupSheet();
+  if (completionRecording(st.doc)) return openCompletionSheet();
   openVisitSheet();
 });
 function openVisitSheet() {
@@ -7745,7 +7782,7 @@ function openVisitSheet() {
   const canSetup = !setupVisitOf(d);
   let type = canSetup && equipAll(d.markup).some(isPlanned) ? 'setup' : vs.some(v => v.type === 'final') ? 'final' : 'monitoring';
   const label = textInput('', VISIT_TYPES[type]);
-  const typeCh = chips([...(canSetup ? [{ label: 'Setup', value: 'setup' }] : []), { label: 'Monitoring', value: 'monitoring' }, { label: 'Final', value: 'final' }], type, v => { type = v; label.placeholder = VISIT_TYPES[v]; });
+  const typeCh = chips([...(canSetup ? [{ label: 'Setup', value: 'setup' }] : []), { label: 'Monitoring', value: 'monitoring' }, { label: completionVisitOf(d) ? 'Final' : 'Completion', value: 'final' }], type, v => { type = v; label.placeholder = v === 'final' && !completionVisitOf(d) ? 'Completion visit' : VISIT_TYPES[v]; });
   const date = el('input', { type: 'date', value: isoDay(Date.now()), 'aria-label': 'Visit date' });
   const by = textInput(vs[vs.length - 1].by || '', 'Who is visiting (optional)');
   const g = d.markup.target && d.markup.target.mode === 'value' && isNum(d.markup.target.value) ? d.markup.target.value : null;
@@ -7755,6 +7792,7 @@ function openVisitSheet() {
     const dt = date.value || isoDay(Date.now());
     closeSheet(false);
     if (type === 'setup') { startSetupVisit(by.value.trim()); openSetupSheet(); return; }
+    if (type === 'final' && !completionVisitOf(d)) { startCompletionVisit(by.value.trim()); openCompletionSheet(); return; }
     startVisit(type, label.value.trim(), dt, by.value.trim());
     toast(`Visit ${n} started · ${pts} point${pts === 1 ? '' : 's'} to re-measure`);
   } });
@@ -7899,7 +7937,7 @@ function openSetupSheet() {
   // 2. site sign-off
   body.push(el('section', { class: 'su-step', 'data-step': 'signoff' }, head(2, S.steps[1]),
     S.s.signoff && S.s.signoff.signature && isImageURL(S.s.signoff.signature.photo) ? el('img', { class: 'su-sig', src: S.s.signoff.signature.photo, alt: 'Signature' }) : null,
-    el('div', { class: 'actions' }, el('button', { class: 'btn plain', type: 'button', text: S.steps[1].done ? 'Change' : 'Get sign-off', 'data-act': 'signoff', onclick: openSignoffSheet }))));
+    el('div', { class: 'actions' }, el('button', { class: 'btn plain', type: 'button', text: S.steps[1].done ? 'Change' : 'Get sign-off', 'data-act': 'signoff', onclick: () => openSignoffSheet() }))));
   // 3. equipment: every planned unit in place (with a photo) or marked not needed
   const rows = S.units.map((x, i) => {
     const ph = unitPhoto(x, S.sv.id), st0 = isPlanned(x) ? 'Planned' : notNeeded(x) ? 'Not needed' + (x.notNeededReason ? ': ' + x.notNeededReason : '') : ph ? 'In place' : 'In place · needs a photo';
@@ -7952,8 +7990,9 @@ function openSkipSheet(x) {
     doneLabel: 'Save', cancelLabel: 'Cancel', onDone: () => { const t = reason.value.trim(); if (!t) { toast('Say why it is not needed'); return; } skipUnit(x.id, t); setTimeout(openSetupSheet, 0); } });
 }
 /* The sign-off: the wording, who, how, and a signature drawn with a finger. */
-function openSignoffSheet() {
-  const s = setupOf(st.doc), so = s.signoff || {};
+function openSignoffSheet(cfg) {
+  cfg = cfg || { title: 'Site sign-off', sub: 'Equipment and access authority', wording: SETUP_WORDING, current: () => setupOf(st.doc).signoff, save: out => setupMutate(s => { s.signoff = out; }), back: openSetupSheet };
+  const so = cfg.current() || {};
   let method = so.method || 'signed', role = so.role || 'owner', sig = so.signature && isImageURL(so.signature.photo) ? so.signature.photo : null, inked = false;
   const name = textInput(so.name || st.doc.markup.report && st.doc.markup.report.clientName || '', 'Full name');
   const note = textInput(so.note || '', 'e.g. owner away, keys from the builder');
@@ -7974,21 +8013,21 @@ function openSignoffSheet() {
   const mCh = chips(Object.keys(SIGNOFF_METHODS).map(k => ({ label: SIGNOFF_METHODS[k], value: k })), method, v => { method = v; show(); });
   const rCh = chips(Object.keys(SETUP_ROLES).map(k => ({ label: SETUP_ROLES[k], value: k })), role, v => { role = v; });
   show();
-  openSheet('Site sign-off', 'Equipment and access authority', [
-    el('p', { class: 'su-wording', text: SETUP_WORDING }),
+  openSheet(cfg.title, cfg.sub, [
+    el('p', { class: 'su-wording', text: cfg.wording }),
     el('div', { class: 'sh-label', text: 'How' }), mCh,
     el('div', { class: 'sh-label', text: 'Name' }), name, el('div', { class: 'sh-label', text: 'They are the' }), rCh, sigWrap, noteWrap
   ], {
     doneLabel: 'Save sign-off', cancelLabel: 'Cancel',
     onDone: () => {
-      const out = { method, name: name.value.trim(), role, at: nowISO(), wording: SETUP_WORDING, note: note.value.trim() };
+      const out = { method, name: name.value.trim(), role, at: nowISO(), wording: cfg.wording, note: note.value.trim() };
       if (method === 'signed') {
         if (inked) out.signature = { photo: pad.toDataURL('image/png'), takenAt: nowISO() };
         else if (sig) out.signature = { ...(so.signature || {}), photo: sig };
       }
-      if (!signoffOk(out)) { toast(method === 'signed' ? 'Their name and signature are needed' : method === 'phone' ? 'Who agreed by phone?' : 'Say why nobody signed'); setTimeout(() => openSignoffSheet(), 0); return; }
-      setupMutate(s => { s.signoff = out; });
-      setTimeout(openSetupSheet, 0);
+      if (!signoffOk(out)) { toast(method === 'signed' ? 'Their name and signature are needed' : method === 'phone' ? 'Who agreed by phone?' : 'Say why nobody signed'); setTimeout(() => openSignoffSheet(cfg), 0); return; }
+      cfg.save(out);
+      setTimeout(cfg.back, 0);
     }
   });
 }
@@ -8002,6 +8041,277 @@ function openSetupDoneSheet() {
   ], { doneLabel: 'Close' });
 }
 function openSetupReport() { if (st.view === 'report') { st.reportKind = 'setup'; render(); } else { st.reportKind = 'setup'; setView('report'); } }
+
+/* ---- completion visit (addendum v1.10) ----
+   The last visit of a restoration job: the trade takes the final readings (walking the rooms with the camera or
+   re-measuring on the plan), collects the equipment with a photo of each unit, photographs the finished work (taken
+   now or chosen from the phone), explains the job in his own words (the phone's voice notes, transcribed on the
+   phone, or typed), gets the client's sign-off and logs the job complete. The completion visit is a visit of type
+   "final" labelled "Completion visit". markup.completion holds what only this visit has:
+     { visit, startedAt, completedAt, by, photos: [ { id, photo, takenAt, caption, from: 'camera' | 'library' } ],
+       readingsNote,                     // why points were not re-measured (empty when they all were)
+       leftOnSite: { <equipment id>: reason },
+       worksLeft: 'others' | null,       // strip-out items still proposed are left for others (builder, trades)
+       signoff: { method, name, role, at, wording, note, signature: { photo, takenAt } },
+       counts }                          // written at completion: what the report and SecureSuite count
+   A unit collected on this visit gets removed = the visit, removedAt and a photo { visit, photo, takenAt, stage: 'removed' }.
+   The trade's explanation is the job's notes of this visit (a voice note merged by the phone has no visit: it counts
+   when it was spoken after the visit started). Nothing is sent from the phone; the plan syncs to the job. */
+const COMPLETION_WORDING = 'I confirm SecureWorks has finished the works described in this report at this property, has collected its drying equipment (except anything listed as left on site) and has left the work areas clean and tidy. I will raise any concern about the works with SecureWorks.';
+const completionVisitOf = doc => { const c = doc.markup.completion; return c && typeof c === 'object' && c.visit ? visitsOf(doc).find(v => v.id === c.visit) || null : null; };
+const completionRecording = doc => !!doc && !viewingPast() && !!completionVisitOf(doc) && recVisit(doc) === completionVisitOf(doc).id;
+function completionOf(doc) {
+  const c = doc.markup.completion && typeof doc.markup.completion === 'object' ? doc.markup.completion : {};
+  return { ...c, photos: Array.isArray(c.photos) ? c.photos.filter(p => p && isImageURL(p.photo)) : [], leftOnSite: c.leftOnSite && typeof c.leftOnSite === 'object' ? c.leftOnSite : {},
+    signoff: c.signoff && typeof c.signoff === 'object' ? c.signoff : null };
+}
+function completionMutate(fn) { commit(doc => { const m = doc.markup; if (!m.completion || typeof m.completion !== 'object') m.completion = {}; if (!Array.isArray(m.completion.photos)) m.completion.photos = []; if (!m.completion.leftOnSite || typeof m.completion.leftOnSite !== 'object') m.completion.leftOnSite = {}; fn(m.completion, m, doc); }); }
+/* The units the completion visit deals with: on site when it started (placed, not removed before it). */
+function completionUnits(doc) {
+  const cv = completionVisitOf(doc); if (!cv) return [];
+  const ci = visitIdx(doc, cv.id);
+  return equipOf(doc.markup).filter(x => !isPlanned(x) && visitIdx(doc, x.placed || 'v1') <= ci && !(x.removed && visitIdx(doc, x.removed) < ci));
+}
+const collectedOn = (x, vid) => !!x.removed && x.removed === vid;
+const unitPhotoAt = (x, vid, stage) => { const p = (Array.isArray(x.photos) ? x.photos : []).filter(q => q && isImageURL(q.photo) && q.visit === vid && (!stage || q.stage === stage)); return p.length ? p[p.length - 1] : null; };
+/* The trade's explanation: notes of the completion visit, spoken or typed. */
+function completionNotes(doc) {
+  const cv = completionVisitOf(doc); if (!cv) return [];
+  const t0 = timeOf((doc.markup.completion || {}).startedAt);
+  return sortedNotes(doc.markup).filter(n => n && String(n.text || '').trim() && (n.visit ? n.visit === cv.id : t0 != null && timeOf(n.t) != null && timeOf(n.t) >= t0 - 60000));
+}
+/* The completion visit asks a few questions, answered out loud (owner, 11 Dec 2026: keep the inputs simple, the
+   office and the AI build the report afterwards). A spoken answer is the phone's voice note; it belongs to the
+   question that was asked when the recording started (completion.asked: [{ q, since }]). */
+const COMPLETION_QUESTIONS = [
+  ['did', 'What did you do today?'],
+  ['dry', 'Is it dry? Any readings you took?'],
+  ['gear', 'Did you pick up all the gear? Anything left on site?'],
+  ['left', 'Anything left for someone else to do?'],
+  ['know', 'Anything the builder or client should know?']
+];
+const COMPLETION_QIDS = COMPLETION_QUESTIONS.map(x => x[0]);
+function completionAnswers(doc) {
+  const c = doc.markup.completion || {}, asked = (Array.isArray(c.asked) ? c.asked : []).filter(a => a && COMPLETION_QIDS.includes(a.q) && timeOf(a.since) != null).sort((a, b) => timeOf(a.since) - timeOf(b.since));
+  const out = Object.fromEntries(COMPLETION_QIDS.map(q => [q, []])), other = [];
+  for (const n of completionNotes(doc)) {
+    let q = COMPLETION_QIDS.includes(n.question) ? n.question : null;
+    if (!q) { const t = timeOf(n.t); for (const a of asked) if (t != null && timeOf(a.since) <= t) q = a.q; }
+    (q ? out[q] : other).push(n);
+  }
+  return { byQ: out, other };
+}
+const completionPhotos = (c, stage) => c.photos.filter(p => (p.stage === 'before' ? 'before' : 'after') === stage);
+/* Where the completion visit stands: answers and photos. Equipment still on site counts as collected at this
+   visit unless the office says otherwise; readings, if the tech took any, still show in the report. */
+function completionStatus(doc) {
+  const cv = completionVisitOf(doc), c = completionOf(doc), m = doc.markup;
+  const rp = cv ? remeasureProgress(doc) : { total: 0, done: 0, list: [] };
+  let atGoal = null;
+  if (cv && rp.done) { const g = goalOf(doc).value; atGoal = 0; for (const r of rp.list) { if (r.reference) continue; const e = histOf(doc, r).filter(h => (h.visit || 'v1') === cv.id).pop(); if (e && isNum(e.value) && e.value <= g) atGoal++; } }
+  const mainPts = rp.list.filter(r => !r.reference).length;
+  const units = completionUnits(doc), left = units.filter(x => !collectedOn(x, cv && cv.id) && c.leftOnSite[x.id]), collected = units.filter(x => !left.includes(x));
+  const waiting = [], noPhoto = [];
+  const rems = m.removals || [], remLeft = rems.filter(x => x.status !== 'done'), notes = completionNotes(doc);
+  const A = cv ? completionAnswers(doc) : { byQ: {}, other: [] }, answered = COMPLETION_QIDS.filter(q => (A.byQ[q] || []).length);
+  const before = completionPhotos(c, 'before'), after = completionPhotos(c, 'after');
+  // A return visit always takes moisture readings (owner, 11 Dec 2026): every point re-measured, or why not.
+  const readingsDone = rp.total === 0 || rp.done === rp.total || (rp.done > 0 && !!String(c.readingsNote || '').trim());
+  const steps = [
+    { key: 'readings', label: 'Moisture readings', done: readingsDone,
+      detail: rp.total ? `${rp.done} of ${rp.total} points re-measured${rp.done && atGoal != null ? ` · ${atGoal} of ${mainPts} at the drying goal` : ''}${rp.done && rp.done < rp.total ? (String(c.readingsNote || '').trim() ? ' · not re-measured: ' + String(c.readingsNote).trim() : ' · say why the rest were not measured') : ''}` : 'No moisture points on this job' },
+    { key: 'questions', label: 'Answer the questions', done: answered.length > 0 || A.other.length > 0,
+      detail: `${answered.length} of ${COMPLETION_QIDS.length} answered${A.other.length ? ` · ${A.other.length} other note${A.other.length > 1 ? 's' : ''}` : ''}` },
+    { key: 'photos', label: 'Before and after photos', done: after.length > 0,
+      detail: `${before.length} before · ${after.length} after${after.length ? '' : ' · take at least one after photo'}` }
+  ];
+  const ready = steps.every(x => x.done);
+  return { cv, c, rp, atGoal, mainPts, units, collected, left, waiting, noPhoto, rems, remLeft, notes, answers: A, answered, before, after, steps, ready, complete: !!c.completedAt, doneCount: steps.filter(x => x.done).length };
+}
+/* Starts the completion visit. A return visit started today that has no other purpose yet (the phone's camera
+   screen starts one) becomes the completion visit; otherwise a new visit is added. */
+function startCompletionVisit(by) {
+  let id = null;
+  commit(doc => {
+    const m = doc.markup;
+    if (!Array.isArray(m.visits) || !m.visits.length) m.visits = visitsOf(doc).map(({ implicit, ...v }) => v);
+    const cur = m.visits.find(v => v.id === m.currentVisit) || m.visits[m.visits.length - 1];
+    const reuse = cur && m.visits.indexOf(cur) > 0 && cur === m.visits[m.visits.length - 1] && (cur.type === 'monitoring' || cur.type === 'final') && cur.date === isoDay(Date.now());
+    if (reuse) { cur.type = 'final'; cur.label = 'Completion visit'; if (by && !cur.by) cur.by = by; id = cur.id; }
+    else {
+      const n = m.visits.length + 1;
+      id = 'v' + n; while (m.visits.some(v => v.id === id)) id += 'x';
+      m.visits.push({ id, n, type: 'final', label: 'Completion visit', date: isoDay(Date.now()), by: by || '' });
+    }
+    m.currentVisit = id;
+    m.completion = { ...(m.completion && typeof m.completion === 'object' ? m.completion : {}), visit: id, startedAt: nowISO(), by: by || '' };
+    if (!Array.isArray(m.completion.photos)) m.completion.photos = [];
+    if (!m.completion.leftOnSite) m.completion.leftOnSite = {};
+  });
+  st.viewVisit = null;
+  render();
+  return id;
+}
+/* A job is ready for its completion visit once the drying has started: a setup visit, or any return visit. */
+const completionDue = d => !!d && !completionVisitOf(d) && (!!setupVisitOf(d) || visitsOf(d).length > 1 || equipOf(d.markup).some(x => !isPlanned(x) && !x.removed));
+function openStartCompletionSheet() {
+  const d = st.doc, on = equipOf(d.markup).filter(x => !isPlanned(x) && !x.removed), pts = d.markup.readings.filter(r => kindOf(r) === 'reading').length;
+  const by = textInput(visitsOf(d).slice(-1)[0].by || '', 'Who is finishing the job (optional)');
+  openSheet('Complete the job', [pts ? `${pts} point${pts === 1 ? '' : 's'} to re-measure` : null, on.length ? `${on.length} unit${on.length === 1 ? '' : 's'} to collect` : null].filter(Boolean).join(' · ') || 'The last visit', [
+    el('p', { class: 'note', text: 'Starts the completion visit: take the moisture readings, answer a few questions out loud, take before and after photos, then tap Done. The office does the report.' }),
+    el('div', { class: 'sh-label', text: 'By' }), by
+  ], { doneLabel: 'Start completion visit', cancelLabel: 'Cancel', onDone: () => { startCompletionVisit(by.value.trim()); setTimeout(openCompletionSheet, 0); } });
+}
+/* Voice: the phone records and transcribes (the editor asks it to); in a browser the note is typed. */
+let voiceRec = false, voiceQ = null;
+function recordVoice(q) {
+  if (!HOST) { openTypedExplainSheet(typeof q === 'string' ? q : null); return; }
+  flushSave();
+  const starting = !voiceRec;
+  if (starting && typeof q === 'string' && completionVisitOf(st.doc)) completionMutate(c => { c.asked = [...(Array.isArray(c.asked) ? c.asked : []), { q, since: nowISO() }]; });
+  post({ type: 'recordVoice' });
+  voiceRec = starting; voiceQ = starting && typeof q === 'string' ? q : null;
+  toast(voiceRec ? 'Recording · just talk' : 'Stopped · the phone is writing it out');
+  if ($('sheet').classList.contains('co')) openCompletionSheet();
+}
+function scanRooms() {
+  if (!HOST) { closeSheet(false); if (!SecureScanAPI().startRemeasure()) toast('No points to re-measure'); return; }
+  flushSave();
+  post({ type: 'scanRooms' });
+}
+const SecureScanAPI = () => window.SecureScan;
+function openTypedExplainSheet(q) {
+  const t = el('textarea', { rows: '6', placeholder: 'Type your answer' });
+  const qt = q ? (COMPLETION_QUESTIONS.find(x => x[0] === q) || [])[1] : null;
+  openSheet(qt || 'A note on the job', 'Typed answer on the completion visit', [t], { doneLabel: 'Save', cancelLabel: 'Cancel', onDone: () => {
+    const text = t.value.trim(); if (!text) { setTimeout(openCompletionSheet, 0); return; }
+    commit(doc => { const m = doc.markup; if (!Array.isArray(m.notes)) m.notes = []; m.notes.push({ id: newId('n'), t: nowISO(), text, source: 'typed', edited: false, visit: doc.markup.completion.visit, ...(q ? { question: q } : {}) }); });
+    setTimeout(openCompletionSheet, 0);
+  } });
+}
+function openReadingsNoteSheet() {
+  const c = completionOf(st.doc), t = textInput(c.readingsNote || '', 'Why, e.g. wall lined over by the builder');
+  const ch = chips([{ label: 'Lined over already', value: 'Lined over already' }, { label: 'No access to that room', value: 'No access to that room' }, { label: 'Area removed in strip-out', value: 'Area removed in strip-out' }], null, v => { t.value = v; });
+  openSheet('Points not re-measured', 'Say why the rest were not measured', [ch, t], { doneLabel: 'Save', cancelLabel: 'Cancel', onDone: () => { completionMutate(c2 => { c2.readingsNote = t.value.trim(); }); setTimeout(openCompletionSheet, 0); } });
+}
+function openLeaveUnitSheet(x) {
+  const reason = textInput('', 'Why, e.g. builder still drying the subfloor');
+  const r0 = chips([{ label: 'Still drying', value: 'Still drying' }, { label: 'Client asked to keep it', value: 'Client asked to keep it' }, { label: 'Collecting later', value: 'Collecting later' }], null, v => { reason.value = v; });
+  openSheet('Leave on site', unitName(st.doc, x), [el('div', { class: 'sh-label', text: 'Reason' }), r0, reason], {
+    doneLabel: 'Save', cancelLabel: 'Cancel', onDone: () => { const t = reason.value.trim(); if (!t) { toast('Say why it stays'); setTimeout(() => openLeaveUnitSheet(x), 0); return; } completionMutate(c => { c.leftOnSite[x.id] = t; }); setTimeout(openCompletionSheet, 0); } });
+}
+function collectUnit(id, photo) {
+  commit(doc => {
+    const x = (doc.markup.equipment || []).find(y => y.id === id); if (!x) return;
+    const cv = doc.markup.completion.visit, t = nowISO();
+    x.removed = cv; x.removedAt = t;
+    if (photo) x.photos = [...(Array.isArray(x.photos) ? x.photos : []).filter(p => !(p && p.visit === cv && p.stage === 'removed')), { visit: cv, photo, takenAt: t, stage: 'removed' }];
+    if (doc.markup.completion.leftOnSite) delete doc.markup.completion.leftOnSite[id];
+  });
+}
+function uncollectUnit(id) {
+  commit(doc => {
+    const x = (doc.markup.equipment || []).find(y => y.id === id); if (!x) return;
+    const cv = doc.markup.completion.visit;
+    if (x.removed === cv) { x.removed = null; x.removedAt = null; }
+    if (Array.isArray(x.photos)) { x.photos = x.photos.filter(p => !(p && p.visit === cv && p.stage === 'removed')); if (!x.photos.length) delete x.photos; }
+    if (doc.markup.completion.leftOnSite) delete doc.markup.completion.leftOnSite[id];
+  });
+}
+/* Several photos from the phone's library at once (the camera button takes one). */
+function pickPhotos(cb) {
+  const inp = $('file-photos');
+  inp.value = '';
+  inp.onchange = () => {
+    const files = [...(inp.files || [])]; if (!files.length) return;
+    Promise.all(files.map(f => downscalePhoto(f).catch(() => null))).then(urls => { const ok = urls.filter(Boolean); if (ok.length < files.length) toast('Could not read ' + (files.length - ok.length) + ' photo' + (files.length - ok.length > 1 ? 's' : '')); if (ok.length) cb(ok); });
+  };
+  inp.click();
+}
+const addCompletionPhotos = (urls, from, stage = 'after') => completionMutate(c => { const t = nowISO(); for (const u of urls) c.photos.push({ id: newId('cp'), photo: u, takenAt: t, caption: '', from, stage }); });
+function openCompletionPhotoSheet(p) {
+  const cap = textInput(p.caption || '', 'What it shows, e.g. Laundry wall sealed');
+  const rooms = (st.geo.rooms || []).map(r => roomName(r)).filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 6);
+  openSheet('Photo', timeOf(p.takenAt) != null ? fmtClock(timeOf(p.takenAt)) + ', ' + fmtDay(timeOf(p.takenAt)) : '', [
+    el('img', { class: 'co-big', src: p.photo, alt: '' }),
+    rooms.length ? chips(rooms.map(r => ({ label: r, value: r })), null, v => { cap.value = cap.value.trim() ? cap.value.trim() + ' · ' + v : v; }) : null,
+    el('div', { class: 'sh-label', text: 'Caption' }), cap
+  ].filter(Boolean), {
+    doneLabel: 'Save', cancelLabel: 'Cancel',
+    onDelete: () => { completionMutate(c => { c.photos = c.photos.filter(q => q.id !== p.id); }); setTimeout(openCompletionSheet, 0); },
+    onDone: () => { completionMutate(c => { const q = c.photos.find(y => y.id === p.id); if (q) q.caption = cap.value.trim(); }); setTimeout(openCompletionSheet, 0); }
+  });
+}
+/* The completion visit: a few questions answered out loud, before and after photos, Done. */
+function openCompletionSheet() {
+  const d = st.doc, S = completionStatus(d);
+  if (!S.cv) return;
+  const tick = done => el('span', { class: 'su-tick' + (done ? ' on' : ''), text: done ? '✓' : '' });
+  const head = (n, step) => el('div', { class: 'su-head' }, tick(step.done), el('div', null, el('b', { text: `${n}. ${step.label}` }), el('small', { text: step.detail })));
+  const body = [];
+  if (S.complete) body.push(el('div', { class: 'su-done', text: `Job complete · ${fmtClock(timeOf(S.c.completedAt))}, ${fmtDay(timeOf(S.c.completedAt))}` }));
+  // 1. questions: tap one, talk, tap Stop
+  const qRows = COMPLETION_QUESTIONS.map(([q, text]) => {
+    const ans = S.answers.byQ[q] || [], rec = voiceRec && voiceQ === q, busy = voiceRec && voiceQ !== q;
+    return el('div', { class: 'co-q' + (ans.length ? ' done' : '') + (rec ? ' on' : ''), 'data-q': q },
+      el('div', { class: 'co-qhead' }, tick(ans.length > 0), el('b', { text: text }),
+        S.complete ? null : el('button', { class: 'btn sm ' + (rec ? 'danger' : ans.length ? 'plain' : 'primary'), type: 'button', 'data-act': 'answer', 'data-q': q, disabled: busy ? '' : null,
+          text: rec ? 'Stop' : !HOST ? (ans.length ? 'Add' : 'Type') : ans.length ? 'Add more' : 'Answer', onclick: () => recordVoice(q) })),
+      rec ? el('small', { class: 'co-rec', text: 'Recording · just talk' }) : null,
+      ...ans.map(n => el('p', { class: 'co-ans', text: String(n.text || '').trim() })));
+  });
+  // 1. moisture readings: re-measure every point (the LiDAR camera finds them; without it, on the plan)
+  const R = S.steps[0];
+  body.push(el('section', { class: 'su-step', 'data-step': 'readings' }, head(1, R),
+    S.complete || !S.rp.total ? null : el('div', { class: 'actions' },
+      el('button', { class: 'btn ' + (R.done ? 'plain' : 'primary'), type: 'button', 'data-act': 'scan-rooms', text: S.rp.done ? 'Re-measure more' : 'Take readings', onclick: () => scanRooms() }),
+      S.rp.done && S.rp.done < S.rp.total ? el('button', { class: 'btn plain', type: 'button', 'data-act': 'readings-note', text: 'Can’t reach the rest', onclick: () => openReadingsNoteSheet() }) : null)));
+  body.push(el('section', { class: 'su-step', 'data-step': 'questions' }, head(2, S.steps[1]), ...qRows,
+    S.answers.other.length ? el('div', { class: 'co-note' }, el('small', { text: 'Other notes' }), ...S.answers.other.map(n => el('p', { text: String(n.text || '').trim() }))) : null,
+    HOST && !S.complete ? el('div', { class: 'note', text: 'Tap Answer and talk. The phone writes it out. You can keep taking photos while it records.' }) : null));
+  // 2. before and after photos
+  const photoBlock = (stage, label) => {
+    const list = completionPhotos(S.c, stage);
+    return el('div', { class: 'co-pblock', 'data-stage': stage }, el('div', { class: 'sh-label', text: `${label} (${list.length})` }),
+      list.length ? el('div', { class: 'su-photos co-photos' }, ...list.map(p => el('button', { type: 'button', class: 'co-ph', 'data-act': 'photo', 'data-id': p.id, onclick: () => openCompletionPhotoSheet(p) },
+        el('img', { src: p.photo, alt: `${label} photo` }), p.caption ? el('span', { text: p.caption }) : null))) : null,
+      S.complete ? null : el('div', { class: 'actions' },
+        el('button', { class: 'btn primary', type: 'button', 'data-act': 'take-photo', 'data-stage': stage, text: 'Take photo', onclick: () => pickPhoto(url => { addCompletionPhotos([url], 'camera', stage); openCompletionSheet(); }) }),
+        el('button', { class: 'btn plain', type: 'button', 'data-act': 'upload-photos', 'data-stage': stage, text: 'Upload', onclick: () => pickPhotos(urls => { addCompletionPhotos(urls, 'library', stage); toast(`${urls.length} photo${urls.length > 1 ? 's' : ''} added`); openCompletionSheet(); }) })));
+  };
+  body.push(el('section', { class: 'su-step', 'data-step': 'photos' }, head(3, S.steps[2]), photoBlock('before', 'Before'), photoBlock('after', 'After')));
+  // done
+  const missing = S.steps.filter(x => !x.done).map(x => x.label.toLowerCase());
+  const finish = el('button', { class: 'btn primary su-go', type: 'button', 'data-act': 'complete', text: S.complete ? 'Completion report' : 'Done',
+    onclick: () => {
+      if (S.complete) { closeSheet(false); return openCompletionReport(); }
+      if (!S.ready) { toast('Still to do: ' + missing.join(', ')); return; }
+      if (voiceRec) { toast('Stop the recording first'); return; }
+      completionMutate(c => { c.completedAt = nowISO(); c.counts = { answered: S.answered.length, questions: COMPLETION_QIDS.length, before: S.before.length, after: S.after.length, notes: S.notes.length, pointsMeasured: S.rp.done, points: S.rp.total, atGoal: S.atGoal, collected: S.collected.length, leftOnSite: S.left.length }; });
+      closeSheet(false);
+      openCompletionDoneSheet();
+    } });
+  if (!S.ready && !S.complete) finish.classList.add('wait');
+  body.push(el('section', { class: 'su-step su-fin' }, el('div', { class: 'su-head' }, tick(S.complete), el('div', null, el('b', { text: 'Done' }), el('small', { text: S.complete ? 'Saved to the job' : S.ready ? 'Tap Done. The office does the report.' : 'Still to do: ' + missing.join(', ') }))), finish));
+  openSheet('Completion visit', `${fmtDate(S.cv.date)}${S.cv.by ? ' · ' + S.cv.by : ''}`, body, { doneLabel: 'Close' });
+  $('sheet').classList.add('su', 'co');
+}
+function remRefOf(d, x) {
+  const refs = removalRefs(d, st.geo), w = st.geo.wallById.get(x.wallId), fq = isFloorRemoval(x) ? floorRemovalQty(d, st.geo, x) : null;
+  const room = fq ? fq.room : w ? roomAt(st.geo, add(lerp(w.a, w.b, 0.5), mul(w.n, (itemSide(w, x) || 1) * 0.25))) : null;
+  const what = (fq ? `Lift ${FLOOR_TYPES[fq.type].toLowerCase()}${x.underlay ? ' and underlay' : ''}` : `Remove ${(ITEMS[x.item] || ITEMS.other).label.toLowerCase()}`) + (room ? ' · ' + roomName(room) : '');
+  return { ref: refs.get(x.id) || 'X', what };
+}
+function openCompletionDoneSheet() {
+  const S = completionStatus(st.doc);
+  openSheet('Job complete', `${fmtClock(timeOf(S.c.completedAt))} · saved to the job`, [
+    el('div', { class: 'su-done big', text: '✓' }),
+    el('p', { class: 'su-sum', text: `${S.rp.done} of ${S.rp.total} points re-measured. ${S.answered.length} of ${COMPLETION_QIDS.length} questions answered. ${S.before.length} before and ${S.after.length} after photo${S.after.length === 1 ? '' : 's'}.` }),
+    el('p', { class: 'note', text: 'Everything is saved to the job in SecureSuite. The office builds the completion report and the final claim from it. Nothing is sent from the phone.' }),
+    el('button', { class: 'btn primary block', type: 'button', text: 'View the completion report', 'data-act': 'completion-report', onclick: () => { closeSheet(false); openCompletionReport(); } })
+  ], { doneLabel: 'Close' });
+}
+function openCompletionReport() { st.reportKind = 'completion'; if (st.view === 'report') render(); else setView('report'); }
 
 /* ---- the progress claim at setup (addendum v1.8) ----
    markup.quote is the builder-approved quote as SecureSuite holds it (written by the office or the report build,
@@ -8029,10 +8339,64 @@ function quoteOf(doc) {
 function setupClaim(doc) {
   const q = quoteOf(doc); if (!q) return null;
   const S = setupStatus(doc), ov = S.s.claimOverride || {};
-  const lines = q.lines.map(l => ({ ...l, group: ['now', 'hire', 'later'].includes(ov[l.line_id]) ? ov[l.line_id] : setupClaimGroup(l, S.strip), overridden: !!ov[l.line_id] }));
+  // once logged, claim 1 stays as it was billed (a strip-out finished later does not move it)
+  const strip = S.complete && S.s.counts && S.s.counts.stripOut ? S.s.counts.stripOut : S.strip;
+  const lines = q.lines.map(l => ({ ...l, group: ['now', 'hire', 'later'].includes(ov[l.line_id]) ? ov[l.line_id] : setupClaimGroup(l, strip), overridden: !!ov[l.line_id] }));
   const sum = g => round2(lines.filter(l => l.group === g).reduce((a, l) => a + l.line_total_ex_gst, 0));
   const now = sum('now'), gst = round2(now * 0.1);
   return { quote: q, lines, now, gst, total: round2(now + gst), hire: sum('hire'), later: sum('later'), quoteTotal: round2(lines.reduce((a, l) => a + l.line_total_ex_gst, 0)) };
+}
+
+/* ---- the final progress claim at completion (addendum v1.10) ----
+   Restoration is invoiced against the approved quote in two claims (as on Lynwood, SWRESTO-261719: INV-1928 then
+   INV-1937). Progress claim 1 (setup visit) bills the set-up and the strip-out done; the final claim, at completion,
+   bills the balance of the quote for what was used:
+     * claim 1's lines: already claimed (shown, $0 here);
+     * equipment hire: the unit-days actually on hire, up to the quoted quantity (a line's quantity is unit-days).
+       Units on the plan of the line's type count their own days (placed to collected); a line whose type is not on
+       the plan (an RCD box) bills "N units x D days" with D cut to the days the job ran; anything else as quoted;
+     * check-ups, equipment removal and final readings: as quoted (done by now). A check-up line quoting more visits
+       than SecureScan recorded is flagged for the office;
+     * strip-out and disposal not on claim 1: billed when the strip-out is all done, $0 when the rest was left for
+       others;
+     * anything else not on claim 1: billed.
+   A person can move a line: markup.completion.claimOverride[line_id] = 'now' (as quoted) | 'none' ($0).
+   The same rule is SecureSuite's restoration_completion_claim.ts (completionClaimLines): change both together. */
+const HIRE_TYPES = [['dehumidifier', /dehumid/], ['airMover', /air ?movers?|\bfans?\b/], ['airScrubber', /air ?scrubber|hepa/], ['heater', /heater/]];
+function hireTypeOf(desc) { const t = String(desc || '').toLowerCase(); for (const [k, re] of HIRE_TYPES) if (re.test(t)) return k; return null; }
+function unitsByDays(desc) { const m = String(desc || '').toLowerCase().match(/(\d+)\s*units?\b[^\n]*?\bx\s*(\d+)\s*days?/); return m ? { units: +m[1], days: +m[2] } : null; }
+const dayDiff = (a, b) => { const x = dayMs(a), y = dayMs(b); return x == null || y == null ? null : Math.max(0, Math.round((y - x) / 86400000)); };
+function completionClaim(doc) {
+  const q = quoteOf(doc); if (!q || !completionVisitOf(doc)) return null;
+  const cv = completionVisitOf(doc), c = completionOf(doc), ov = (doc.markup.completion && doc.markup.completion.claimOverride) || {};
+  const first = setupVisitOf(doc) && setupOf(doc).completedAt ? setupClaim(doc) : null, before = new Set(first ? first.lines.filter(l => l.group === 'now').map(l => l.line_id) : []);
+  const sv = setupVisitOf(doc), jobDays = dayDiff(sv ? sv.date : visitsOf(doc)[0].date, cv.date);
+  const units = equipOf(doc.markup).filter(x => !isPlanned(x) && !notNeeded(x) && visitIdx(doc, x.placed || 'v1') <= visitIdx(doc, cv.id));
+  const rems = doc.markup.removals || [], stripDone = rems.every(x => x.status === 'done'), checkups = visitsOf(doc).filter(v => v.type === 'monitoring' && visitIdx(doc, v.id) < visitIdx(doc, cv.id)).length;
+  const lines = q.lines.map(l => {
+    const base = { ...l, qty: l.quantity, amount: l.line_total_ex_gst, note: '' };
+    if (before.has(l.line_id)) return { ...base, group: 'before', amount: 0, note: 'On progress claim 1' };
+    if (ov[l.line_id] === 'none') return { ...base, group: 'none', qty: 0, amount: 0, note: 'Left off by the office', overridden: true };
+    if (ov[l.line_id] === 'now') return { ...base, group: 'now', overridden: true };
+    const g = setupClaimGroup(l, 'done'), unit = isNum(l.unit_price_ex_gst) ? l.unit_price_ex_gst : null;
+    if (g === 'hire' && unit != null && isNum(l.quantity)) {
+      const type = hireTypeOf(l.description), mine = type ? units.filter(x => equipType(x) === type) : [];
+      let used = null, how = '';
+      if (mine.length) { const d = mine.map(x => daysOnSite(doc, x, cv.id)); if (d.every(isNum)) { used = d.reduce((a, b) => a + b, 0); how = `${mine.length} unit${mine.length > 1 ? 's' : ''}, ${used} unit-day${used === 1 ? '' : 's'} on hire`; } }
+      else { const ud = unitsByDays(l.description); if (ud && jobDays != null) { used = ud.units * Math.min(ud.days, jobDays); how = `${ud.units} unit${ud.units > 1 ? 's' : ''} x ${Math.min(ud.days, jobDays)} days`; } }
+      if (used == null) return { ...base, group: 'now', note: 'As quoted' };
+      const qty = Math.min(l.quantity, used), over = used - l.quantity;
+      return { ...base, group: qty > 0 ? 'now' : 'none', qty, amount: round2(qty * unit), note: how + (over > 0 ? ` · ${over} over the quote, not billed` : qty < l.quantity ? ` · ${round2(l.quantity - qty)} under the quote` : '') };
+    }
+    if (g === 'later' && /check-?\s?up|monitoring visit|moisture check/i.test(l.description || '') && isNum(l.quantity) && checkups < l.quantity)
+      return { ...base, group: 'now', note: `Check: SecureScan recorded ${checkups} check-up visit${checkups === 1 ? '' : 's'}` , check: true };
+    if (/strip-?\s?out|demolition|\bdemo\b|disposal|tip fees?/i.test(l.description || '') || l.kind === 'labour' || l.kind === 'disposal')
+      return stripDone || c.worksLeft !== 'others' ? { ...base, group: 'now' } : { ...base, group: 'none', qty: 0, amount: 0, note: 'Strip-out left for others' };
+    return { ...base, group: 'now' };
+  });
+  const sum = (g, k = 'amount') => round2(lines.filter(l => l.group === g).reduce((a, l) => a + l[k], 0));
+  const quoteTotal = round2(lines.reduce((a, l) => a + l.line_total_ex_gst, 0)), claimed = first ? first.now : 0, now = sum('now'), gst = round2(now * 0.1);
+  return { quote: q, lines, claimed, now, gst, total: round2(now + gst), notBilled: round2(quoteTotal - claimed - now), quoteTotal, jobDays, checks: lines.filter(l => l.check).length };
 }
 
 /* ---- re-measure: walking order, progress ---- */
@@ -8130,7 +8494,7 @@ function openRemeasure(startId) {
     return (after.find(r => !rm.skipped.has(r.id)) || (rm.skipped.clear(), after[0]) || null)?.id || null;
   };
   const go = id => { if (id) { rm.trail.push(rm.id); show(id); } else finish(); };
-  const finish = () => { const p = remeasureProgress(st.doc); closeSheet(false); rm = null; toast(p.done >= p.total ? `All ${p.total} points re-measured` : `${p.done} of ${p.total} re-measured`); };
+  const finish = () => { const p = remeasureProgress(st.doc); closeSheet(false); rm = null; toast(p.done >= p.total ? `All ${p.total} points re-measured` : `${p.done} of ${p.total} re-measured`); if (completionRecording(st.doc) && !completionOf(st.doc).completedAt) setTimeout(openCompletionSheet, 700); };
   const doSave = () => {
     const v = parseNum(val.value);
     if (v == null) { toast('Type the meter value, or Skip'); val.focus(); return; }
@@ -9361,12 +9725,12 @@ function completionStatement(dm) {
 }
 
 /* ---- the document ---- */
-const REPORT_TITLES = { initial: 'Water Damage Assessment', setup: 'Setup Report and Progress Claim', monitoring: 'Drying Progress Report', final: 'Final Drying Report' };
+const REPORT_TITLES = { initial: 'Water Damage Assessment', setup: 'Setup Report and Progress Claim', monitoring: 'Drying Progress Report', final: 'Final Drying Report', completion: 'Completion Report' };
 /* The report for one visit: its type follows the visit (initial / monitoring / final) unless set in Report details. */
 /* The documents one job produces, by purpose. kind: 'quote' (priced) | 'scope' (the same, no prices) | 'initial'
    (alias 'inspection') | 'monitoring' | 'final'; anything else: the report for the viewed visit, its type as set in
    Report details. With prices hidden a quote is the scope of works. */
-const REPORT_KINDS = { quote: 'quote', scope: 'scope', inspection: 'initial', initial: 'initial', setup: 'setup', monitoring: 'monitoring', final: 'final' };
+const REPORT_KINDS = { quote: 'quote', scope: 'scope', inspection: 'initial', initial: 'initial', setup: 'setup', monitoring: 'monitoring', final: 'final', completion: 'completion' };
 /* false on a crew phone: no rates, amounts or totals anywhere; a quote becomes the scope of works */
 let pricesVisible = true;
 /* ---------- Marked-up photos (markup.photoMarkups): the marks drawn on the site photo itself ----------
@@ -9522,6 +9886,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
   // the inspection report is the first visit's; a progress report needs a later visit; a quote prices everything
   if (k === 'initial') vid = vs[0].id;
   else if (k === 'setup') vid = (setupVisitOf(baseDoc) || visitById(baseDoc, vid)).id;
+  else if (k === 'completion') vid = (completionVisitOf(baseDoc) || vs[vs.length - 1]).id;
   else if ((k === 'monitoring' || k === 'final') && vid === vs[0].id && vs.length > 1) vid = vs[vs.length - 1].id;
   else if (works) vid = vs[vs.length - 1].id;
   let doc = viewDoc(baseDoc, vid);
@@ -9530,14 +9895,15 @@ function buildReport(baseDoc, geo, host, vid, kind) {
   if (works) doc = { ...doc, markup: { ...doc.markup, equipment: equipOf(baseDoc.markup).map(x => ({ ...x, removed: null })) } };
   const rtype0 = reportOf(baseDoc).type, rtype = k || (REPORT_TITLES[rtype0] ? rtype0 : visit.type), initial = rtype === 'initial';
   // progress reports count what is on site: planned equipment (scoped, not yet placed) is left out
-  if (rtype === 'monitoring' || rtype === 'final') doc = { ...doc, markup: { ...doc.markup, equipment: equipOf(doc.markup).filter(x => !isPlanned(x)) } };
+  if (rtype === 'monitoring' || rtype === 'final' || rtype === 'completion') doc = { ...doc, markup: { ...doc.markup, equipment: equipOf(doc.markup).filter(x => !isPlanned(x)) } };
   const model = reportModel(doc, geo, rtype, vid), { m, thr, rep, brand } = model;
   model.rtype = rtype; model.vid = vid;
   if (rtype === 'scope') rep.title = 'Scope of works';
   else if (rtype === 'quote') rep.title = scopeTotals(scopeLines(baseDoc, geo).filter(l => l.include), scopeOf(baseDoc).gst).priced ? 'Quotation' : 'Scope of works';
   else if (rep.title === REPORT_DEFAULT.title) rep.title = REPORT_TITLES[rtype];
+  if (rtype === 'completion') rep.title = REPORT_TITLES.completion;
   if (rtype === 'setup') rep.title = typeof rep.setupTitle === 'string' && rep.setupTitle.trim() ? rep.setupTitle.trim() : pricesVisible && quoteOf(baseDoc) ? REPORT_TITLES.setup : 'Setup Report';
-  const dm = rtype === 'monitoring' || rtype === 'final' ? dryingModel(baseDoc, vid, geo) : null;
+  const dm = rtype === 'monitoring' || rtype === 'final' || rtype === 'completion' ? dryingModel(baseDoc, vid, geo) : null;
   const visitLine = multi ? `Visit ${visit.n} · ${visit.label || VISIT_TYPES[visit.type]}${visit.date ? ' · ' + fmtDate(visit.date) : ''}` : '';
   host.textContent = '';
   host.classList.add('rp');
@@ -9890,6 +10256,86 @@ function buildReport(baseDoc, geo, host, vid, kind) {
     }
   }
 
+  /* The completion report (v1.10): cover, the visit in words (the technician's own account), final readings,
+     equipment collected, works completed, finished work photos, client sign-off. No prices. */
+  function completionPages() {
+    const S = completionStatus(baseDoc), cv = S.cv || visit, cvId = cv.id, c = S.c, so = c.signoff;
+    const t0 = timeOf(c.startedAt), t1 = timeOf(c.completedAt);
+    const dayTxt = cv.date ? fmtDate(cv.date) : t0 != null ? fmtDay(t0) : '';
+    const photoCell = (src, title, sub) => `<figure class="rp-sfig"><img src="${esc(src)}" alt="${esc(title)}"><figcaption><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</figcaption></figure>`;
+    const grid = cells => { const out = []; for (let i = 0; i < cells.length; i += 2) out.push(`<div class="rp-sgrid">${cells.slice(i, i + 2).join('')}</div>`); return out; };
+    const unitRef = x => x.label || EQUIP[equipType(x)].code + (S.units.filter(y => equipType(y) === equipType(x)).indexOf(x) + 1);
+    const doneRems = (baseDoc.markup.removals || []).filter(x => x.status === 'done');
+    const vs = visitsOf(baseDoc), first = vs[0];
+    const pts = dm ? dm.main : [], mm = pts.filter(p => p.measured);
+    /* cover */
+    {
+      const sec = page('cover');
+      const meta = [['Claim / job ref', ref], ['Visit', `${cv.n} · ${cv.label || 'Completion visit'}`], ['Visit date', dayTxt], ['Prepared by', rep.preparedBy || cv.by || c.by], ['Prepared for', rep.preparedFor]].filter(x => x && x[1]);
+      const keys = [
+        ['Final readings', pts.length ? `${S.atGoal ?? 0} of ${pts.length}` : 'None', pts.length ? `at or below the drying goal of ${dm.goal.label}` : 'No moisture points on this job'],
+        ['Questions answered', `${S.answered.length} of ${COMPLETION_QIDS.length}`, 'in the technician’s words'],
+        ['Before photos', String(S.before.length), ''],
+        ['After photos', String(S.after.length), '']
+      ];
+      sec.insertAdjacentHTML('afterbegin',
+        `<div class="rp-cbrand"><div>${wordmark(38)}${brand.tagline ? `<div class="rp-tagline">${esc(brand.tagline)}</div>` : ''}</div>${brand.contact ? `<div class="rp-ccontact">${esc(brand.contact)}</div>` : ''}</div>` +
+        `<div class="rp-ctop"><div class="rp-bar"></div><div class="rp-ctitle">${esc(rep.title)}</div><div class="rp-caddr">${esc(addr)}</div>` +
+        `<div class="rp-cmeta">${meta.map(([k, v]) => `<div><b>${esc(k)}</b>${esc(v)}</div>`).join('')}</div></div><div class="rp-hero"></div>` +
+        `<div class="rp-keys">${keys.map(([k, v, s2]) => `<div class="rp-k"><b>${esc(k)}</b><div class="v${v.length > 14 ? ' long' : ''}">${esc(v)}</div>${s2 ? `<div class="s">${esc(s2)}</div>` : ''}</div>`).join('')}</div>`);
+      const hero = sec.querySelector('.rp-hero'), cover = S.after[0] || S.before[0];
+      const topY = sec.querySelector('.rp-ctop').getBoundingClientRect().bottom - sec.getBoundingClientRect().top + 22;
+      const botY = sec.querySelector('.rp-keys').getBoundingClientRect().top - sec.getBoundingClientRect().top - 22;
+      hero.classList.add('rp-heroslot');
+      if (cover) {
+        const sz = imageSize(cover.photo) || { w: 4, h: 3 }, hh = botY - topY, kk = Math.min(RP_CW / sz.w, hh / sz.h);
+        hero.innerHTML = `<img class="rp-coverph" src="${esc(cover.photo)}" width="${f1(sz.w * kk)}" height="${f1(sz.h * kk)}" alt="${esc(cover.caption || 'Finished work')}">`;
+        hero.setAttribute('data-top', f1(topY)); hero.style.top = f1(topY + Math.max(0, (hh - sz.h * kk) / 2)) + 'px';
+      } else {
+        const lay = { ...ALL_LAYERS, dims: false, equipment: false, removals: false, wetzones: false, affected: false };
+        const p0 = renderPlan(doc, geo, { markup: true, bare: true, noTags: true, layers: lay }), d0 = p0.drawn, kk = Math.min(RP_CW / d0.w, (botY - topY) / d0.h, 1.15);
+        hero.innerHTML = `<svg width="${f1(d0.w * kk)}" height="${f1(d0.h * kk)}" viewBox="${d0.x} ${f1(d0.y)} ${d0.w} ${f1(d0.h)}" font-family="${FONT}">${p0.body}</svg>`;
+        hero.setAttribute('data-top', f1(topY)); hero.style.top = f1(topY + Math.max(0, (botY - topY - d0.h * kk) / 2)) + 'px';
+      }
+    }
+    /* the visit in the technician's words: each question and what he said */
+    {
+      const who = cv.by || c.by || rep.preparedBy || 'Our technician';
+      const txt = `${who} attended on ${dayTxt || 'the completion visit'} to finish the job${first && first.date ? `, first inspected on ${fmtDate(first.date)}` : ''}. ` +
+        (pts.length ? `${mm.length} of ${pts.length} moisture point${pts.length === 1 ? ' was' : 's were'} re-measured and ${S.atGoal ?? 0} ${S.atGoal === 1 ? 'was' : 'were'} at or below the drying goal of ${dm.goal.label}${c.readingsNote && mm.length < pts.length ? ` (not re-measured: ${c.readingsNote})` : ''}. ` : '') +
+        `${S.before.length} before and ${S.after.length} after photo${S.after.length === 1 ? '' : 's'} are attached.`;
+      const say = n => `<blockquote class="rp-sword"><b class="rp-nowrap">${esc(timeOf(n.t) != null ? fmtClock(timeOf(n.t)) : '')}${n.source === 'typed' ? ' · typed' : ' · spoken, transcribed on site'}</b><br>${esc(String(n.text || '').trim())}</blockquote>`;
+      const qa = COMPLETION_QUESTIONS.filter(([q]) => (S.answers.byQ[q] || []).length).map(([q, text]) => `<div class="rp-coq"><h2>${esc(text)}</h2>${S.answers.byQ[q].map(say).join('')}</div>`);
+      flow('summary', 'Completion visit', [`<p class="rp-lede">${esc(txt.replace(/\s+/g, ' ').trim())}</p>`, ...qa,
+        S.answers.other.length ? `<div><h2>Other notes</h2>${S.answers.other.map(say).join('')}</div>` : ''].filter(Boolean), 'p-completion');
+    }
+    /* final readings: first and last value of every point, against the drying goal */
+    if (pts.length) {
+      const rows = dm.points.map(p => { const f = p.hist[0], last = p.measured ? p.value : null;
+        return `<tr><td class="rp-ref">${esc(p.ref)}</td><td>${esc(p.where)}</td><td class="n">${f ? esc(fmtVal(f.value)) : '—'}</td><td class="n">${last != null ? `<span class="rp-dot ${statusOf({ kind: 'reading', value: last, reference: p.reference }, dm.thr)}"></span>${esc(fmtVal(last))}` : '<span class="rp-cont">not re-measured</span>'}</td><td>${p.reference ? 'Reference (dry control)' : p.atGoal ? 'At goal' : p.measured ? 'Above goal' : '—'}</td></tr>`; });
+      flow('summary', 'Final moisture readings', [`<p class="rp-lede">${esc(completionStatement(dm))} The first column is the reading at the first visit${first && first.date ? ' (' + fmtDate(first.date) + ')' : ''}.</p>`,
+        `<table><thead><tr><th>Point</th><th>Where</th><th class="n">First</th><th class="n">Final</th><th>Result</th></tr></thead><tbody>${rows.join('')}</tbody></table>`], 'p-cofinal');
+    }
+    /* works completed over the job */
+    if (doneRems.length) {
+      const cells = doneRems.flatMap(x => (Array.isArray(x.photos) ? x.photos : []).filter(p => p && isImageURL(p.photo) && p.stage === 'after').slice(-1).map(p => { const r = remInfo(x); return photoCell(p.photo, `${r.ref || ''} · ${r.what}${r.room ? ', ' + roomName(r.room) : ''}`, `${r.size}${timeOf(p.takenAt) != null ? ' · ' + when(timeOf(p.takenAt)) : ''}`); }));
+      flow('film', 'Works completed', [`<p class="rp-lede">The strip-out done on this job${S.remLeft.length ? `; ${S.remLeft.length} proposed item${S.remLeft.length === 1 ? ' is' : 's are'} left for others` : ''}.</p>`,
+        `<table><thead><tr><th>Ref</th><th>Work</th><th>Room</th><th>Size</th><th>Visit</th></tr></thead><tbody>${doneRems.map(x => { const r = remInfo(x); return `<tr><td class="rp-ref">${esc(r.ref || '')}</td><td>${esc(r.what)}</td><td>${esc(r.room ? roomName(r.room) : '—')}</td><td>${esc(r.size)}</td><td>${esc(String(visitById(baseDoc, x.doneVisit || itemVisit(x)).n))}</td></tr>`; }).join('')}</tbody></table>`, ...grid(cells)], 'p-coworks');
+    }
+    /* before and after photos */
+    const shots = (list, tag) => grid(list.map((p, i) => photoCell(p.photo, `${tag}${i + 1}${p.caption ? ' · ' + p.caption : ''}`, timeOf(p.takenAt) != null ? when(timeOf(p.takenAt)) : '')));
+    if (S.before.length) flow('film', 'Before', [`<p class="rp-lede">Photos taken before the final works.</p>`, ...shots(S.before, 'B')], 'p-cobefore', 300);
+    if (S.after.length) flow('film', 'After', [`<p class="rp-lede">Photos of the finished work${S.after.some(p => p.from === 'library') ? ' (some chosen from the technician’s phone)' : ''}.</p>`, ...shots(S.after, 'A')], 'p-cophotos', 300);
+    /* No prices in the report (owner, 11 Dec 2026): the final claim goes on its own invoice, worked out by completionClaim(). */
+    /* the sign-off */
+    if (so) flow('signoff', 'Client sign-off', [
+      `<p class="rp-lede">${esc(so.method === 'signed' ? 'Signed on site at the completion visit.' : so.method === 'phone' ? 'Agreed by phone at the completion visit; not signed.' : 'Nobody was available to sign at the completion visit.')}</p>`,
+      `<blockquote class="rp-sword">${esc(so.wording || COMPLETION_WORDING)}</blockquote>`,
+      `<table class="rp-skv"><tbody>${[['Name', so.name || '—'], ['Role', SETUP_ROLES[so.role] || '—'], ['How', SIGNOFF_METHODS[so.method] || '—'], ['When', timeOf(so.at) != null ? when(timeOf(so.at)) : '—'], so.note ? ['Note', so.note] : null].filter(Boolean).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`,
+      so.signature && isImageURL(so.signature.photo) ? `<div class="rp-ssig"><img src="${esc(so.signature.photo)}" alt="Signature"><span>Signature</span></div>` : ''].filter(Boolean), 'p-cosign', 340);
+  }
+
+  if (rtype === 'completion') { completionPages(); return finish(); }
   if (rtype === 'setup') { setupPages(); return finish(); }
   if (works) { quotePages(); return finish(); }
 
@@ -10586,7 +11032,7 @@ function pickLogo(cb) {
 let reportSheet = null;
 /* The progress report a job offers: the viewed visit's type when it is a return visit, else the last visit's. */
 function progressKind() { const v = visitById(st.doc, viewedVisit()), vs = visitsOf(st.doc); return v.type === 'monitoring' || v.type === 'final' ? v.type : vs[vs.length - 1].type === 'final' ? 'final' : 'monitoring'; }
-const EXPORT_NAMES = { inspection: 'inspection-report', quote: 'quote', scope: 'scope-of-works', setup: 'setup-report', monitoring: 'monitoring-report', final: 'final-report' };
+const EXPORT_NAMES = { inspection: 'inspection-report', quote: 'quote', scope: 'scope-of-works', setup: 'setup-report', monitoring: 'monitoring-report', final: 'final-report', completion: 'completion-report' };
 /* kind: 'inspection' | 'quote' | 'scope' | 'monitoring' | 'final'. Hosted: exportReport carries the kind and a file name. */
 async function exportReport(kind) {
   if (!st.doc) return;
@@ -10838,6 +11284,7 @@ function openExportSheet() {
     item('Inspection report (PDF)', 'For the insurer: findings, plan, rooms in 3D, evidence photos, schedules' + what, () => exportReport('inspection')),
     ...(pricesVisible ? [item('Quote (PDF)', quoteLines ? `The quotation on its own: the works on the plan, ${quoteLines} line${quoteLines > 1 ? 's' : ''}, totals, acceptance` + what : 'Place removals or equipment, or add lines in Scope & quote', () => exportReport('quote'), !quoteLines)] : []),
     item('Scope of works (PDF)', quoteLines ? 'For the crew: what to strip out and where the equipment goes, no prices' + what : 'Place removals or equipment, or add lines in Scope & quote', () => exportReport('scope'), !quoteLines),
+    ...(completionVisitOf(st.doc) ? [item('Completion report (PDF)', 'Job complete: final readings, equipment collected, finished work photos, the technician\u2019s account, client sign-off' + what, () => exportReport('completion'))] : []),
     ...(setupVisitOf(st.doc) ? [item('Setup report (PDF)', (pricesVisible && quoteOf(st.doc) ? 'Setup and progress claim: ' : 'Setup visit: ') + 'arrival photos, sign-off, equipment as installed, strip-out' + what, () => exportReport('setup'))] : []),
     ...(multi ? [item(pk === 'final' ? 'Final report (PDF)' : 'Monitoring report (PDF)', 'Drying progress over the visits, works completed' + (pk === 'final' ? ', sign-off' : '') + what, () => exportReport(pk))] : []),
     item('Job pack', HOST ? 'Everything for the report in one share: summary, plans, elevations, sheet, schedule, photos, notes' : 'One .zip: summary, plans, elevations, sheet, schedule, photos and plan.json', exportPack),
@@ -10935,7 +11382,21 @@ window.SecureScan = {
   /* Heights of the editor's own top and bottom bars, in CSS px (0 when hidden). */
   chromeHeights() { const h = id => { const e = $(id); return e.hidden || !e.offsetParent ? 0 : Math.round(e.getBoundingClientRect().height * 10) / 10; }; return { top: h('topbar'), bottom: h('toolbar') }; },
   /* The documents this editor can produce (reportHTML / reportLinks kinds; 'inspection' is accepted for 'initial'). */
-  reportKinds: ['initial', 'setup', 'monitoring', 'final', 'quote', 'scope'],
+  reportKinds: ['initial', 'setup', 'monitoring', 'final', 'completion', 'quote', 'scope'],
+  /* The completion visit (v1.10): where it stands, without photos ({ visit, steps, ready, complete, ... }); null with none. */
+  completionStatus() {
+    if (!st.doc || !completionVisitOf(st.doc)) return null;
+    const S = completionStatus(st.doc);
+    return { visit: S.cv.id, date: S.cv.date, steps: S.steps, ready: S.ready, complete: S.complete, completedAt: S.c.completedAt || null,
+      points: S.rp.total, pointsMeasured: S.rp.done, atGoal: S.atGoal, collected: S.collected.map(x => x.id), leftOnSite: S.left.map(x => ({ id: x.id, reason: S.c.leftOnSite[x.id] })), waiting: S.waiting.map(x => x.id),
+      photos: S.c.photos.length, before: S.before.length, after: S.after.length, notes: S.notes.map(n => ({ id: n.id || null, source: n.source || 'voice', text: n.text })), worksLeft: S.remLeft.map(x => x.id),
+      answers: Object.fromEntries(COMPLETION_QUESTIONS.map(([q, text]) => [q, { question: text, text: (S.answers.byQ[q] || []).map(n => String(n.text || '').trim()).join(' ') }])),
+      signoff: S.c.signoff ? { method: S.c.signoff.method, name: S.c.signoff.name || '', role: S.c.signoff.role || '', at: S.c.signoff.at || null, signed: !!S.c.signoff.signature } : null };
+  },
+  /* Opens the completion checklist, starting the completion visit when the job is due one. True when it opened. */
+  openCompletion() { if (!st.doc) return false; if (!completionVisitOf(st.doc)) { if (!completionDue(st.doc)) return false; startCompletionVisit(''); } else if (!completionRecording(st.doc)) return false; if (st.view !== 'plan') setView('plan'); openCompletionSheet(); return true; },
+  /* The phone says whether its voice recorder is running (after a recordVoice message). */
+  voiceState(o) { voiceRec = !!(o && o.recording); if (!voiceRec) voiceQ = null; if (!$('sheet').hidden && $('sheet').classList.contains('co')) openCompletionSheet(); return voiceRec; },
   /* The setup visit (v1.8): where it stands ({ visit, steps: [{ key, label, done, detail }], ready, complete, ... } with
      counts, no photos), and the progress claim from markup.quote (null without an approved quote or with prices hidden). */
   setupStatus() {
@@ -10945,6 +11406,7 @@ window.SecureScan = {
       installed: S.placed.map(x => x.id), notNeeded: S.skipped.map(x => ({ id: x.id, reason: x.notNeededReason || '' })), waiting: S.waiting.map(x => x.id),
       arrivalPhotos: S.s.arrival.length, signoff: S.s.signoff ? { method: S.s.signoff.method, name: S.s.signoff.name || '', role: S.s.signoff.role || '', at: S.s.signoff.at || null, signed: !!S.s.signoff.signature } : null, stripOut: S.strip };
   },
+  completionClaim() { if (!st.doc || !pricesVisible) return null; const c = completionClaim(st.doc); return c && { ...c, quote: { number: c.quote.number || null } }; },
   setupClaim() { if (!st.doc || !pricesVisible) return null; const c = setupClaim(st.doc); return c && { ...c, quote: { number: c.quote.number || null } }; },
   /* Opens the setup checklist (starting the setup visit when the job has planned equipment and none yet). */
   openSetup() { if (!st.doc) return false; if (!setupVisitOf(st.doc)) { if (!equipAll(st.doc.markup).some(isPlanned)) return false; startSetupVisit(''); } else if (!setupRecording(st.doc)) return false; if (st.view !== 'plan') setView('plan'); openSetupSheet(); return true; },

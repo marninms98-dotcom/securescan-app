@@ -32,6 +32,9 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
     private let fallbackMeta: JobMeta?
     var onClose: (() -> Void)?
     var onSaved: ((String?, String?) -> Void)?
+    /// Completion checklist (editor v1.10): "Record voiceover" and "Scan the rooms".
+    var onRecordVoice: (() -> Void)?
+    var onScanRooms: (() -> Void)?
     /// The editor has loaded the plan: which documents it makes, and whether
     /// it can hide prices (SecureScan.setPricesVisible).
     var onReady: ((Set<String>, Bool) -> Void)?
@@ -120,6 +123,10 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
             handleExportReport(body)
         case "close":
             onClose?()
+        case "recordVoice":
+            onRecordVoice?()
+        case "scanRooms":
+            onScanRooms?()
         default:
             break
         }
@@ -586,6 +593,14 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
                 if case .success(let v) = result { c.resume(returning: (v as? Bool) ?? false) } else { c.resume(returning: false) }
             }
         }
+    }
+
+    /// Tells the completion checklist whether the phone is recording, so its
+    /// button reads "Stop recording" (window.SecureScan.voiceState, editor v1.10).
+    func sendVoiceState(recording: Bool) {
+        guard isReady, let webView else { return }
+        webView.callAsyncJavaScript("if (window.SecureScan && window.SecureScan.voiceState) { window.SecureScan.voiceState({ recording: recording }); }",
+                                    arguments: ["recording": recording], in: nil, in: .page, completionHandler: nil)
     }
 
     /// Job pack from the job screen's Documents menu: runs the editor's own

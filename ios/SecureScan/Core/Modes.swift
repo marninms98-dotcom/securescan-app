@@ -127,7 +127,7 @@ enum WorkMode: String, CaseIterable, Identifiable {
 
 /// The documents the job screen makes directly.
 enum DocumentKind: String, CaseIterable, Identifiable {
-    case initial, quote, scope, setup, monitoring, final
+    case initial, quote, scope, setup, monitoring, final, completion
 
     var id: String { rawValue }
 
@@ -139,6 +139,7 @@ enum DocumentKind: String, CaseIterable, Identifiable {
         case .setup: return "Setup report"
         case .monitoring: return "Monitoring report"
         case .final: return "Final report"
+        case .completion: return "Completion report"
         }
     }
 
@@ -150,18 +151,21 @@ enum DocumentKind: String, CaseIterable, Identifiable {
         case .setup: return "wrench.and.screwdriver"
         case .monitoring: return "chart.line.downtrend.xyaxis"
         case .final: return "checkmark.seal"
+        case .completion: return "flag.checkered"
         }
     }
 
     /// Inspection report and Quote (Scope of works when prices are hidden)
     /// always; with more than one visit, the Final report once the last
     /// visit is a final one, the Setup report (with its progress claim) when
-    /// it is the setup visit (editor v1.8), else Monitoring.
+    /// it is the setup visit (editor v1.8), else Monitoring. A final visit also
+    /// offers the Completion report (editor v1.10: photos, the trade's own
+    /// account, equipment collected, client sign-off), first.
     static func offered(visitCount: Int, lastVisitType: String?, pricesVisible: Bool = true) -> [DocumentKind] {
         let first: [DocumentKind] = [.initial, pricesVisible ? .quote : .scope]
         guard visitCount > 1 else { return first }
         switch lastVisitType {
-        case "final": return first + [.final]
+        case "final": return first + [.completion, .final]
         case "setup": return first + [.setup]
         default: return first + [.monitoring]
         }
@@ -190,6 +194,7 @@ enum DocumentKind: String, CaseIterable, Identifiable {
         case .setup: suffix = "setup-report"
         case .monitoring: suffix = "monitoring-report"
         case .final: suffix = "final-report"
+        case .completion: suffix = "completion-report"
         }
         return PackNames.fileBase(address: address) + "-" + suffix + ".pdf"
     }
