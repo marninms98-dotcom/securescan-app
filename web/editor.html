@@ -9893,7 +9893,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
   if (rtype === 'scope') rep.title = 'Scope of works';
   else if (rtype === 'quote') rep.title = scopeTotals(scopeLines(baseDoc, geo).filter(l => l.include), scopeOf(baseDoc).gst).priced ? 'Quotation' : 'Scope of works';
   else if (rep.title === REPORT_DEFAULT.title) rep.title = REPORT_TITLES[rtype];
-  if (rtype === 'completion') rep.title = pricesVisible && completionClaim(baseDoc) ? 'Completion Report and Final Claim' : REPORT_TITLES.completion;
+  if (rtype === 'completion') rep.title = REPORT_TITLES.completion;
   if (rtype === 'setup') rep.title = typeof rep.setupTitle === 'string' && rep.setupTitle.trim() ? rep.setupTitle.trim() : pricesVisible && quoteOf(baseDoc) ? REPORT_TITLES.setup : 'Setup Report';
   const dm = rtype === 'monitoring' || rtype === 'final' || rtype === 'completion' ? dryingModel(baseDoc, vid, geo) : null;
   const visitLine = multi ? `Visit ${visit.n} · ${visit.label || VISIT_TYPES[visit.type]}${visit.date ? ' · ' + fmtDate(visit.date) : ''}` : '';
@@ -10331,20 +10331,7 @@ function buildReport(baseDoc, geo, host, vid, kind) {
     /* the finished work */
     if (c.photos.length) flow('film', 'The finished work', [`<p class="rp-lede">Photos taken at the completion visit${c.photos.some(p => p.from === 'library') ? ' (some chosen from the technician’s phone)' : ''}.</p>`,
       ...grid(c.photos.map((p, i) => photoCell(p.photo, `C${i + 1}${p.caption ? ' · ' + p.caption : ''}`, timeOf(p.takenAt) != null ? when(timeOf(p.takenAt)) : '')))], 'p-cophotos', 300);
-    /* the final claim (prices: office and owner phones only) */
-    const fc = pricesVisible ? completionClaim(baseDoc) : null, money2 = v => money(v);
-    if (fc) {
-      const q = fc.quote, grp = g => fc.lines.filter(l => l.group === g);
-      const row = (l, qty = true) => `<tr><td>${esc(l.description.split('\n')[0])}${l.overridden ? ' <span class="rp-cont">(set by the office)</span>' : ''}${l.note ? `<br><span class="rp-cont">${esc(l.note)}</span>` : ''}</td><td class="n">${esc(fmtQty(qty ? l.qty : l.quantity))}${l.unit ? ' ' + esc(l.unit) : ''}</td><td class="n">${money2(qty ? l.amount : l.line_total_ex_gst)}</td></tr>`;
-      flow('claim', 'Progress claim 2 (final)', [
-        `<p class="rp-lede">The final claim against approved quote ${esc(q.number || '')}${q.approvedBy ? ` (approved by ${esc(q.approvedBy)}${q.approvedAt ? ', ' + esc(fmtDate(String(q.approvedAt).slice(0, 10))) : ''})` : ''}: the balance of the quote for what was used. Equipment hire is billed for the days each unit was on site, up to the quoted days${fc.jobDays != null ? ` (${fc.jobDays} day${fc.jobDays === 1 ? '' : 's'} from setup to completion)` : ''}.${fc.claimed ? ` Progress claim 1 billed ${money2(fc.claimed)} ex GST.` : ''}</p>`,
-        `<div><h2>Claimed now</h2><table class="rp-claim"><thead><tr><th>Quote line</th><th class="n">Qty</th><th class="n">Ex GST</th></tr></thead><tbody>${grp('now').map(l => row(l)).join('') || '<tr><td colspan="3">Nothing</td></tr>'}</tbody>` +
-          `<tfoot><tr><td colspan="2">Subtotal</td><td class="n">${money2(fc.now)}</td></tr><tr><td colspan="2">GST</td><td class="n">${money2(fc.gst)}</td></tr><tr class="tot"><td colspan="2">This claim, inc GST</td><td class="n">${money2(fc.total)}</td></tr></tfoot></table></div>`,
-        grp('before').length ? `<div><h2>Billed on progress claim 1</h2><table class="rp-claim"><thead><tr><th>Quote line</th><th class="n">Qty</th><th class="n">Ex GST</th></tr></thead><tbody>${grp('before').map(l => row({ ...l, note: '' }, false)).join('')}</tbody></table></div>` : '',
-        grp('none').length ? `<div><h2>Not billed</h2><table class="rp-claim"><thead><tr><th>Quote line</th><th class="n">Quoted</th><th class="n">Ex GST</th></tr></thead><tbody>${grp('none').map(l => row(l, false)).join('')}</tbody></table></div>` : '',
-        `<table class="rp-skv"><tbody><tr><th>Approved quote, ex GST</th><td class="n">${money2(fc.quoteTotal)}</td></tr><tr><th>Progress claim 1, ex GST</th><td class="n">${money2(fc.claimed)}</td></tr><tr><th>This claim, ex GST</th><td class="n">${money2(fc.now)}</td></tr><tr><th>Quoted but not billed, ex GST</th><td class="n">${money2(fc.notBilled)}</td></tr></tbody></table>`
-      ].filter(Boolean), 'p-cofinalclaim');
-    }
+    /* No prices in the report (owner, 11 Dec 2026): the final claim goes on its own invoice, worked out by completionClaim(). */
     /* the sign-off */
     if (so) flow('signoff', 'Client sign-off', [
       `<p class="rp-lede">${esc(so.method === 'signed' ? 'Signed on site at the completion visit.' : so.method === 'phone' ? 'Agreed by phone at the completion visit; not signed.' : 'Nobody was available to sign at the completion visit.')}</p>`,
@@ -11302,7 +11289,7 @@ function openExportSheet() {
     item('Inspection report (PDF)', 'For the insurer: findings, plan, rooms in 3D, evidence photos, schedules' + what, () => exportReport('inspection')),
     ...(pricesVisible ? [item('Quote (PDF)', quoteLines ? `The quotation on its own: the works on the plan, ${quoteLines} line${quoteLines > 1 ? 's' : ''}, totals, acceptance` + what : 'Place removals or equipment, or add lines in Scope & quote', () => exportReport('quote'), !quoteLines)] : []),
     item('Scope of works (PDF)', quoteLines ? 'For the crew: what to strip out and where the equipment goes, no prices' + what : 'Place removals or equipment, or add lines in Scope & quote', () => exportReport('scope'), !quoteLines),
-    ...(completionVisitOf(st.doc) ? [item('Completion report (PDF)', (pricesVisible && quoteOf(st.doc) ? 'Job complete and final claim: ' : 'Job complete: ') + 'final readings, equipment collected, finished work photos, the technician\u2019s account, client sign-off' + what, () => exportReport('completion'))] : []),
+    ...(completionVisitOf(st.doc) ? [item('Completion report (PDF)', 'Job complete: final readings, equipment collected, finished work photos, the technician\u2019s account, client sign-off' + what, () => exportReport('completion'))] : []),
     ...(setupVisitOf(st.doc) ? [item('Setup report (PDF)', (pricesVisible && quoteOf(st.doc) ? 'Setup and progress claim: ' : 'Setup visit: ') + 'arrival photos, sign-off, equipment as installed, strip-out' + what, () => exportReport('setup'))] : []),
     ...(multi ? [item(pk === 'final' ? 'Final report (PDF)' : 'Monitoring report (PDF)', 'Drying progress over the visits, works completed' + (pk === 'final' ? ', sign-off' : '') + what, () => exportReport(pk))] : []),
     item('Job pack', HOST ? 'Everything for the report in one share: summary, plans, elevations, sheet, schedule, photos, notes' : 'One .zip: summary, plans, elevations, sheet, schedule, photos and plan.json', exportPack),

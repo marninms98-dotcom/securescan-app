@@ -2556,7 +2556,7 @@ async function checkRendering(page, doc, name) {
     const html = await pg.evaluate(() => SecureScan.reportHTML('completion'));
     for (const want of ['Completion Report', 'Completion visit', 'In the technician', 'Dried out to goal', 'Final moisture readings', 'Equipment collected', 'Left on site: Still drying', 'Works completed', 'The finished work', 'Client sign-off', 'Jo Client', 'Lined over already'])
       assert.ok(html.includes(want), 'report has ' + want);
-    assert.ok(html.includes('Completion Report and Final Claim') && html.includes('Progress claim 2 (final)'), 'office phone: the final claim is in the report');
+    assert.ok(!html.includes('$') && !html.includes('Progress claim'), 'office phone too: no prices in the report, the claim goes on its own invoice');
     assert.ok(!/\sstyle="/.test(html), 'no inline styles');
     await pg.evaluate(() => SecureScan.setPricesVisible(false));
     const crew = await pg.evaluate(() => SecureScan.reportHTML('completion'));
@@ -2623,8 +2623,7 @@ async function checkRendering(page, doc, name) {
     assert.strictEqual(c.claimed, 180); assert.strictEqual(c.now, 1714); assert.strictEqual(c.gst, 171.4); assert.strictEqual(c.total, 1885.4);
     assert.strictEqual(c.notBilled, 351); assert.strictEqual(c.quoteTotal, 2245); assert.strictEqual(c.jobDays, 5);
     const html = await pg.evaluate(() => SecureScan.reportHTML('completion'));
-    for (const want of ['Progress claim 2 (final)', 'Billed on progress claim 1', '$1,714.00', '$1,885.40', '7 unit-days on hire'])
-      assert.ok(html.includes(want), 'claim page has ' + want);
+    assert.ok(!html.includes('$'), 'the report carries no prices even with a claim worked out');
     // the office leaves the check-up off; a longer hire than quoted bills the quoted days only
     const p = await plan(pg); p.markup.completion.claimOverride = { l7: 'none' };
     p.markup.visits[1].date = '2026-12-01';
