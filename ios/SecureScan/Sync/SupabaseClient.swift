@@ -115,6 +115,13 @@ final class SupabaseClient: @unchecked Sendable {
         return try checked(d, s)
     }
 
+    /// POSTs a JSON body to a Supabase Edge Function with the signed-in user's JWT.
+    func edgePOST(_ pathQuery: String, token: String, body: [String: Any]) async throws -> Any? {
+        let r = try request("POST", "/functions/v1/" + pathQuery, token: token, json: body)
+        let (d, s) = try await send(r)
+        return try checked(d, s)
+    }
+
     // MARK: Storage (bucket scan-files)
 
     /// Uploads (or replaces) one object from a file on disk.

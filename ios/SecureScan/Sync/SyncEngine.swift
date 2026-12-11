@@ -198,6 +198,16 @@ actor SyncEngine {
         }
     }
 
+    // MARK: Client forms (ops-api job_waivers, docs/SYNC.md)
+
+    /// One ops-api call for the client forms screen: GET when `body` is nil, else POST.
+    func clientFormsCall(_ pathQuery: String, body: [String: Any]?, client: SupabaseClient) async throws -> Any? {
+        try await withToken(client) { t in
+            if let body { return try await client.edgePOST(pathQuery, token: t, body: body) }
+            return try await client.edgeGET(pathQuery, token: t)
+        }
+    }
+
     private func secureSuiteJob(id: String, client: SupabaseClient) async -> SecureSuiteJob? {
         let cleanID = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard UUID(uuidString: cleanID) != nil else { return nil }

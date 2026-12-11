@@ -13,6 +13,10 @@ on:
         description: "Run full simulator screenshot & PDF verification matrix (~40 min)"
         type: boolean
         default: true
+      run_client_forms_shots:
+        description: "Only the client forms screenshots (a few minutes)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ios-build-${{ github.ref }}
@@ -126,6 +130,46 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee test.log
 
+      - name: Client forms screenshots
+        # The waiver and Authority to Proceed screens, on made-up data (SECURESCAN_FAKE_CLOUD).
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.run_client_forms_shots
+        working-directory: ios
+        run: |
+          set -x
+          UDID=$(xcrun simctl list devices available --json | python3 -c '
+          import json, re, sys
+          d = json.load(sys.stdin)["devices"]
+          def ver(rt):
+              m = re.search(r"iOS-(\d+)-(\d+)", rt)
+              return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+          best = [dev["udid"] for rt in sorted(d, key=ver) if "iOS" in rt for dev in d[rt] if dev["name"].startswith("iPhone")]
+          print(best[-1] if best else "")')
+          xcodebuild build -project SecureScan.xcodeproj -scheme SecureScan -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO > simbuild.log 2>&1 || { tail -60 simbuild.log; exit 1; }
+          APP=dd/Build/Products/Debug-iphonesimulator/SecureScan.app
+          BID=com.secureworkswa.securescan
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          OUT=../client-forms-shots
+          rm -rf "$OUT" && mkdir -p "$OUT"
+          shot() { sleep "$2"; xcrun simctl io "$UDID" screenshot "$OUT/$1.png"; xcrun simctl terminate "$UDID" "$BID" || true; sleep 2; }
+          C="SIMCTL_CHILD_SECURESCAN_FAKE_CLOUD=1 SIMCTL_CHILD_SECURESCAN_DEMO=1 SIMCTL_CHILD_SECURESCAN_TAB=files"
+          env $C SIMCTL_CHILD_SECURESCAN_PREVIEW=clientforms xcrun simctl launch "$UDID" "$BID";        shot 1-client-forms 20
+          env $C SIMCTL_CHILD_SECURESCAN_PREVIEW=clientforms-choose xcrun simctl launch "$UDID" "$BID"; shot 2-how-to-sign 20
+          env $C SIMCTL_CHILD_SECURESCAN_PREVIEW=clientforms-here xcrun simctl launch "$UDID" "$BID";   shot 3-sign-here 20
+          env $C SIMCTL_CHILD_SECURESCAN_PREVIEW=clientforms-link xcrun simctl launch "$UDID" "$BID";   shot 4-send-link 20
+          ls -la "$OUT"
+
+      - name: Upload client forms screenshots
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.run_client_forms_shots
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-forms-shots
+          path: client-forms-shots/
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Run simulator screenshot & PDF verification matrix
         # Runs on main pushes and manual dispatches so PR feedback stays fast.
         if: success() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.run_screenshots))
@@ -187,6 +231,8 @@ jobs:
           env $L $F=1 SIMCTL_CHILD_SECURESCAN_PREVIEW=newjob SIMCTL_CHILD_SECURESCAN_FAKE_PICKER=search xcrun simctl launch "$UDID" "$BID"; shot sync-job-picker-search 12
           env $L $F=1 SIMCTL_CHILD_SECURESCAN_PREVIEW=newjob SIMCTL_CHILD_SECURESCAN_FAKE_PICKER=linked xcrun simctl launch "$UDID" "$BID"; shot sync-new-job-linked 10
           env $F=1 SIMCTL_CHILD_SECURESCAN_DEMO=1 SIMCTL_CHILD_SECURESCAN_TAB=files xcrun simctl launch "$UDID" "$BID";                    shot sync-files-status 14
+          env $F=1 SIMCTL_CHILD_SECURESCAN_DEMO=1 SIMCTL_CHILD_SECURESCAN_TAB=files SIMCTL_CHILD_SECURESCAN_PREVIEW=clientforms xcrun simctl launch "$UDID" "$BID";      shot sync-client-forms 20
+          env $F=1 SIMCTL_CHILD_SECURESCAN_DEMO=1 SIMCTL_CHILD_SECURESCAN_TAB=files SIMCTL_CHILD_SECURESCAN_PREVIEW=clientforms-here xcrun simctl launch "$UDID" "$BID"; shot sync-client-forms-sign-here 20
           SIMCTL_CHILD_SECURESCAN_SEED=jobs SIMCTL_CHILD_SECURESCAN_OPEN_REF=QBE-7731902 SIMCTL_CHILD_SECURESCAN_PREVIEW=documents xcrun simctl launch "$UDID" "$BID"; shot app-job-documents-menu-visits 20
           xcrun simctl ui "$UDID" content_size extra-extra-large || true
           env $L xcrun simctl launch "$UDID" "$BID";                                                            shot app-jobs-list-xl 12
