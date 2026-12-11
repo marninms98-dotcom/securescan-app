@@ -2499,7 +2499,7 @@ async function checkRendering(page, doc, name) {
     d.markup.removals = [{ id: 'x9', item: 'flooring', area: [[at[0] - 0.3, at[1] - 0.3], [at[0] + 0.3, at[1] - 0.3], [at[0] + 0.3, at[1] + 0.3], [at[0] - 0.3, at[1] + 0.3]], floorType: 'carpet', underlay: true, status: 'proposed', visit: 'v1', note: '' }];
     return d;
   };
-  await test('v1.10: completion visit end to end: readings reason, units collected or left, photos taken and uploaded, strip-out, typed account, sign-off, report', async () => {
+  await test('v1.10: completion visit end to end: readings (or why not), a few questions answered, before and after photos, Done, report', async () => {
     const pg = await openPage(browser, PHONE);
     await load(pg, completionDoc());
     assert.strictEqual(await pg.evaluate(() => SecureScan.completionStatus()), null, 'no completion visit yet');
@@ -2507,70 +2507,68 @@ async function checkRendering(page, doc, name) {
     await pg.click('#setup-cta'); await pg.waitForTimeout(150);
     await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
     let S = await pg.evaluate(() => SecureScan.completionStatus());
-    assert.strictEqual(S.ready, false); assert.deepStrictEqual(S.waiting, ['u1', 'u2', 'u3']);
-    assert.ok(S.points > 0 && S.pointsMeasured === 0, 'points to re-measure');
+    assert.strictEqual(S.ready, false); assert.deepStrictEqual(S.steps.map(x => x.key), ['readings', 'questions', 'photos'], 'readings, questions, photos: nothing else');
+    assert.strictEqual(await pg.locator('#sheet .co-q').count(), 5, 'five questions');
+    assert.strictEqual(await pg.locator('[data-act=collect], [data-act=signoff]').count(), 0, 'no equipment or sign-off inputs');
+    assert.strictEqual(await pg.locator('[data-act=readings-note]').count(), 0, 'a reason only once some points are measured');
     await pg.click('[data-act=complete]'); await pg.waitForTimeout(150);
-    assert.strictEqual((await pg.evaluate(() => SecureScan.completionStatus())).complete, false, 'refuses until every step is done');
-    // 1. readings: the reason when points could not be reached
+    assert.strictEqual((await pg.evaluate(() => SecureScan.completionStatus())).complete, false, 'refuses with nothing answered');
+    // readings: one point re-measured, the rest could not be reached
+    await pg.click('[data-act=scan-rooms]'); await pg.waitForTimeout(300);
+    await pg.fill('#sheet .rm-val input', '12'); await pg.keyboard.press('Enter'); await pg.waitForTimeout(200);
+    if (await sheetOpen(pg)) await pg.click('#sheet button:has-text("Done for now")');
+    await pg.waitForTimeout(200);
+    if (!(await pg.$('#sheet.co')) || !(await sheetOpen(pg))) await pg.evaluate(() => SecureScan.openCompletion());
+    await pg.waitForTimeout(200);
+    S = await pg.evaluate(() => SecureScan.completionStatus());
+    assert.strictEqual(S.pointsMeasured, 1); assert.strictEqual(S.steps.find(x => x.key === 'readings').done, false, 'one point is not enough without a reason');
     await pg.click('[data-act=readings-note]'); await pg.waitForTimeout(150);
     await pg.click('#sheet .chip:has-text("Lined over already")');
     await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
-    // 2. equipment: two collected with a photo, one left on site
-    await choose(pg, '[data-act=collect][data-id=u1]');
-    await choose(pg, '[data-act=collect][data-id=u2]');
-    await pg.click('[data-act=leave][data-id=u3]'); await pg.waitForTimeout(150);
-    await pg.click('#sheet .chip:has-text("Still drying")');
-    await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
-    // 3. photos: one taken, two chosen from the phone at once; the strip-out finished with a photo
-    await choose(pg, '[data-act=take-photo]');
-    const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-act=upload-photos]')]);
+    assert.strictEqual((await pg.evaluate(() => SecureScan.completionStatus())).steps.find(x => x.key === 'readings').done, true);
+    // answers: typed in a browser, one per question
+    for (const [q, text] of [['did', 'Pulled the gear out, wiped down, lifted the last of the underlay.'], ['dry', 'All dry, read 12 on the vanity wall.'], ['gear', 'Picked up both air movers and the dehumidifier.']]) {
+      await pg.click(`[data-act=answer][data-q=${q}]`); await pg.waitForTimeout(150);
+      await pg.fill('#sheet textarea', text);
+      await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
+    }
+    // photos: one before taken, two after chosen from the phone
+    await choose(pg, '[data-act=take-photo][data-stage=before]');
+    const [fc] = await Promise.all([pg.waitForEvent('filechooser'), pg.click('[data-act=upload-photos][data-stage=after]')]);
     assert.ok(fc.isMultiple(), 'upload takes several photos');
     await fc.setFiles([setupPhoto, setupPhoto]); await pg.waitForTimeout(400);
-    await choose(pg, '[data-act=strip-done][data-id=x9]');
-    // 4. explain: typed in a browser
-    await pg.click('[data-act=type-note]'); await pg.waitForTimeout(150);
-    await pg.fill('#sheet textarea', 'Dried out to goal. Lifted the carpet and underlay by the vanity, collected two air movers.');
-    await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
-    // 5. sign-off, signed with a finger
-    await pg.click('[data-act=signoff]'); await pg.waitForTimeout(150);
-    assert.ok((await pg.textContent('#sheet')).includes('has finished the works described in this report'), 'completion wording');
-    await pg.fill('#sheet input[placeholder="Full name"]', 'Jo Client');
-    const box = await pg.locator('#sheet .su-pad').boundingBox();
-    await pg.mouse.move(box.x + 40, box.y + 60); await pg.mouse.down(); await pg.mouse.move(box.x + 200, box.y + 40, { steps: 6 }); await pg.mouse.move(box.x + 260, box.y + 80, { steps: 6 }); await pg.mouse.up();
-    await pg.click('#sheet .actions .btn.primary'); await pg.waitForTimeout(250);
     S = await pg.evaluate(() => SecureScan.completionStatus());
     assert.strictEqual(S.ready, true, JSON.stringify(S.steps));
-    assert.deepStrictEqual(S.collected, ['u1', 'u2']); assert.deepStrictEqual(S.leftOnSite, [{ id: 'u3', reason: 'Still drying' }]);
-    assert.strictEqual(S.photos, 3); assert.strictEqual(S.notes.length, 1); assert.strictEqual(S.signoff.signed, true);
+    assert.strictEqual(S.before, 1); assert.strictEqual(S.after, 2); assert.strictEqual(S.notes.length, 3);
+    assert.ok(S.answers.dry.text.includes('All dry'), JSON.stringify(S.answers));
+    assert.strictEqual(S.answers.know.text, '');
+    assert.deepStrictEqual(S.collected, ['u1', 'u2', 'u3'], 'gear on site counts as collected at this visit');
     await pg.click('[data-act=complete]'); await pg.waitForTimeout(250);
     S = await pg.evaluate(() => SecureScan.completionStatus());
     assert.ok(S.complete && S.completedAt);
     const p = await plan(pg), v = p.markup.visits;
     assert.deepStrictEqual(v.map(x => x.type), ['initial', 'setup', 'final']); assert.strictEqual(v[2].label, 'Completion visit');
-    const u1 = p.markup.equipment.find(x => x.id === 'u1'), u3 = p.markup.equipment.find(x => x.id === 'u3');
-    assert.strictEqual(u1.removed, v[2].id); assert.ok(u1.photos.some(x => x.stage === 'removed' && x.visit === v[2].id));
-    assert.strictEqual(u3.removed, undefined);
-    assert.deepStrictEqual(p.markup.completion.photos.map(x => x.from), ['camera', 'library', 'library']);
-    assert.strictEqual(p.markup.completion.counts.collected, 2);
-    assert.strictEqual(p.markup.removals[0].status, 'done'); assert.strictEqual(p.markup.removals[0].doneVisit, v[2].id);
+    assert.deepStrictEqual(p.markup.completion.photos.map(x => [x.stage, x.from]), [['before', 'camera'], ['after', 'library'], ['after', 'library']]);
+    assert.deepStrictEqual(p.markup.notes.filter(n => n.question).map(n => n.question), ['did', 'dry', 'gear']);
+    assert.strictEqual(p.markup.completion.counts.answered, 3);
     const html = await pg.evaluate(() => SecureScan.reportHTML('completion'));
-    for (const want of ['Completion Report', 'Completion visit', 'In the technician', 'Dried out to goal', 'Final moisture readings', 'Equipment collected', 'Left on site: Still drying', 'Works completed', 'The finished work', 'Client sign-off', 'Jo Client', 'Lined over already'])
+    for (const want of ['Final readings', 'Final moisture readings', 'Lined over already', 'Completion Report', 'Completion visit', 'What did you do today?', 'Is it dry? Any readings you took?', 'All dry, read 12', 'Before', 'After', 'Questions answered'])
       assert.ok(html.includes(want), 'report has ' + want);
-    assert.ok(!html.includes('$') && !html.includes('Progress claim'), 'office phone too: no prices in the report, the claim goes on its own invoice');
+    assert.ok(!html.includes('Anything the builder or client should know?'), 'an unanswered question is left out');
+    assert.ok(!html.includes('Equipment collected') && !html.includes('Client sign-off'), 'no equipment or sign-off pages');
+    assert.ok(!html.includes('$') && !html.includes('Progress claim'), 'no prices in the report, the claim goes on its own invoice');
     assert.ok(!/\sstyle="/.test(html), 'no inline styles');
     await pg.evaluate(() => SecureScan.setPricesVisible(false));
-    const crew = await pg.evaluate(() => SecureScan.reportHTML('completion'));
-    assert.ok(!crew.includes('$') && !crew.includes('Progress claim 2'), 'crew phone: no prices in the completion report');
     assert.strictEqual(await pg.evaluate(() => SecureScan.completionClaim()), null);
     await pg.evaluate(() => SecureScan.setPricesVisible(true));
     const links = await pg.evaluate(() => SecureScan.reportLinks('completion'));
-    assert.ok(links.pages >= 5, 'pages: ' + links.pages);
+    assert.ok(links.pages >= 3, 'pages: ' + links.pages);
     assert.ok(!(await pg.isVisible('#setup-cta')), 'no button once the job is complete');
     assert.deepStrictEqual(pg.errors, []);
     await pg.context().close();
   });
 
-  await test('v1.10: completion visit in the app: voiceover and room scan go to the phone; a reload from the phone keeps the checklist open', async () => {
+  await test('v1.10: completion visit in the app: Answer records on the phone and the answer lands under its question after a reload', async () => {
     const pg = await openPage(browser, HOSTED_SIZE, { hosted: true });
     const d = completionDoc();
     d.markup.visits.push({ id: 'v3', n: 3, type: 'monitoring', label: 'Monitoring visit', date: await pg.evaluate(() => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); }), by: '' });
@@ -2579,23 +2577,24 @@ async function checkRendering(page, doc, name) {
     assert.ok(await pg.evaluate(() => SecureScan.openCompletion()));
     let p = await plan(pg);
     assert.deepStrictEqual(p.markup.visits.map(x => x.type), ['initial', 'setup', 'final'], "today's return visit from the camera screen becomes the completion visit");
-    await pg.click('[data-act=scan-rooms]'); await pg.waitForTimeout(150);
-    await pg.click('[data-act=record]'); await pg.waitForTimeout(150);
+    await pg.click('[data-act=answer][data-q=dry]'); await pg.waitForTimeout(150);
     const msgs = await pg.evaluate(() => window.__msgs.map(m => m.type));
-    assert.ok(msgs.includes('scanRooms') && msgs.includes('recordVoice'), msgs.join(','));
-    assert.strictEqual(await pg.textContent('[data-act=record]'), 'Stop recording');
-    assert.strictEqual(await pg.getAttribute('#sheet .co-talk', 'data-talk'), 'on', 'talk-as-you-go bar shows recording');
-    assert.strictEqual(await pg.textContent('[data-act=talk]'), 'Stop');
+    assert.ok(msgs.includes('recordVoice'), msgs.join(','));
+    assert.strictEqual(await pg.textContent('[data-act=answer][data-q=dry]'), 'Stop');
+    assert.ok(await pg.isDisabled('[data-act=answer][data-q=did]'), 'one question at a time');
+    // photos while recording
+    assert.ok(!(await pg.isDisabled('[data-act=take-photo][data-stage=after]')));
     await pg.evaluate(() => SecureScan.voiceState({ recording: false }));
-    assert.strictEqual(await pg.textContent('[data-act=record]'), 'Record voiceover');
-    // the phone merges the transcript (no visit on it) and reloads the plan: the note counts, the sheet stays
+    assert.strictEqual(await pg.textContent('[data-act=answer][data-q=dry]'), 'Answer');
+    // the phone merges the transcript (no visit, no question on it) and reloads the plan
     p = await plan(pg);
-    p.markup.notes = [...(p.markup.notes || []), { id: 'nv', t: new Date(Date.now() + 5000).toISOString(), text: 'All dry. Air movers out.', source: 'voice', audio: 'audio/009.m4a', edited: false }];
+    p.markup.notes = [...(p.markup.notes || []), { id: 'nv', t: new Date(Date.now() + 3000).toISOString(), text: 'All dry. Read 11 on the wall.', source: 'voice', audio: 'audio/009.m4a', edited: false }];
     await load(pg, p);
-    assert.ok(await sheetOpen(pg), 'checklist still open');
+    assert.ok(await sheetOpen(pg), 'sheet still open');
     const S = await pg.evaluate(() => SecureScan.completionStatus());
-    assert.strictEqual(S.steps.find(x => x.key === 'explain').done, true);
-    assert.ok((await pg.textContent('#sheet')).includes('All dry. Air movers out.'));
+    assert.strictEqual(S.answers.dry.text, 'All dry. Read 11 on the wall.');
+    assert.strictEqual(S.steps.find(x => x.key === 'questions').done, true);
+    assert.ok((await pg.textContent('#sheet [data-q=dry]')).includes('Read 11 on the wall'));
     assert.deepStrictEqual(pg.errors, []);
     await pg.context().close();
   });
