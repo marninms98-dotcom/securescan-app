@@ -160,6 +160,11 @@ jobs:
           env $C SIMCTL_CHILD_SECURESCAN_PREVIEW=clientforms-here xcrun simctl launch "$UDID" "$BID";   shot 3-sign-here 20
           env $C SIMCTL_CHILD_SECURESCAN_PREVIEW=clientforms-link xcrun simctl launch "$UDID" "$BID";   shot 4-send-link 20
           ls -la "$OUT"
+          # Also put them on a throwaway branch, readable without artifact downloads.
+          cd "$OUT"
+          git init -q -b shots && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "client forms shots ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" shots:ci-client-forms-shots
 
       - name: Upload client forms screenshots
         if: always() && github.event_name == 'workflow_dispatch' && inputs.run_client_forms_shots
