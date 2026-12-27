@@ -1000,12 +1000,31 @@ final class RevisitModel: ObservableObject, CaptureEngine {
         return "data:image/jpeg;base64," + d.base64EncodedString()
     }
 
+    /// plan.json's date after this screen's last write (nil: not written yet).
+    private var planWrittenAt: Date?
+    nonisolated private static func modified(_ url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+
     @discardableResult
     private func savePlan() -> Bool {
         invalidate()
         do {
-            guard let clean = PlanDocument.sanitised(plan) as? [String: Any] else { return false }
-            try PlanDocument.data(clean).write(to: folder.planURL, options: .atomic)
+            let url = folder.planURL, mine = plan, seen = planWrittenAt
+            let saved: (doc: [String: Any], at: Date?)? = try MoistureJob.planIO.sync {
+                // A voice note transcribed since this screen read the plan is kept.
+                var doc = mine
+                if Self.modified(url) != seen {
+                    let disk = (try? Data(contentsOf: url)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+                    doc = PlanDocument.carried(doc, from: disk, notes: true)
+                }
+                guard let clean = PlanDocument.sanitised(doc) as? [String: Any] else { return nil }
+                try PlanDocument.data(clean).write(to: url, options: .atomic)
+                return (clean, Self.modified(url))
+            }
+            guard let saved else { return false }
+            plan = saved.doc
+            planWrittenAt = saved.at
             return true
         } catch {
             alert = "Couldn't save to the plan: \(error.localizedDescription)"

@@ -345,12 +345,6 @@ enum ItemsModel {
         (try? Data(contentsOf: folder.planURL)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
     }
 
-    static func writePlan(_ doc: [String: Any], _ folder: JobFolder) {
-        if let clean = PlanDocument.sanitised(doc) as? [String: Any], let bytes = try? PlanDocument.data(clean) {
-            try? bytes.write(to: folder.planURL, options: .atomic)
-        }
-    }
-
     /// Value / material / caption-or-label (text) of one item.
     static func edit(folder: JobFolder, item: CapturedItem, value: Double?, material: String?, text: String) {
         var raw = JobFiles.loadRawReadings(folder)
@@ -359,12 +353,12 @@ enum ItemsModel {
             if raw[i].kind == "reading" { raw[i].value = value; if let material { raw[i].material = material } }
             try? JobFiles.saveRawReadings(raw, folder)
         }
-        guard let doc = readPlan(folder) else { return }
-        if item.kind == .note {
-            if let out = updateNote(doc, id: item.id, text: text) { writePlan(out, folder) }
-            return
-        }
-        guard let f = MarkupEdit.find(doc, id: item.id) else { return }
+        PlanFile.updateNow(folder) { edited($0, item: item, value: value, material: material, text: text) }
+    }
+
+    private static func edited(_ doc: [String: Any], item: CapturedItem, value: Double?, material: String?, text: String) -> [String: Any]? {
+        if item.kind == .note { return updateNote(doc, id: item.id, text: text) }
+        guard let f = MarkupEdit.find(doc, id: item.id) else { return nil }
         var set: [String: Any] = [["sources", "equipment", "affected"].contains(f.list) ? "label" : "note": text]
         if f.list == "readings", (f.item["kind"] as? String ?? "reading") == "reading" {
             set["value"] = value.map { $0 as Any } ?? NSNull()
@@ -375,7 +369,7 @@ enum ItemsModel {
                 set["history"] = h
             }
         }
-        if let out = MarkupEdit.update(doc, id: item.id, set: set) { writePlan(out, folder) }
+        return MarkupEdit.update(doc, id: item.id, set: set)
     }
 
     static func delete(folder: JobFolder, ids: [String], kind: CapturedItem.Kind?) {
@@ -389,12 +383,7 @@ enum ItemsModel {
             if let f = r.photoFile { try? FileManager.default.removeItem(at: folder.url.appendingPathComponent(f)) }
             try? JobFiles.saveRawReadings(raw, folder)
         }
-        guard let doc = readPlan(folder) else { return }
-        if kind == .note {
-            if let out = deleteNote(doc, id: id) { writePlan(out, folder) }
-        } else if let out = MarkupEdit.delete(doc, id: id) {
-            writePlan(out, folder)
-        }
+        PlanFile.updateNow(folder) { kind == .note ? deleteNote($0, id: id) : MarkupEdit.delete($0, id: id) }
     }
 
     static func updateNote(_ doc: [String: Any], id: String, text: String) -> [String: Any]? {

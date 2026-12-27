@@ -97,6 +97,9 @@ final class JobViewModel: ObservableObject {
         }
     }
 
+    /// The walk-through adds to the same plan: take the editor's latest edits first.
+    func flushEditor() async { if let editor, folder.hasPlan { await editor.flushLatestPlan() } }
+
     /// "Return visit": take the editor's latest edits first, then open the camera screen.
     func openReturnVisit() {
         Task {
@@ -109,6 +112,7 @@ final class JobViewModel: ObservableObject {
     func revisitClosed() {
         planVersion += 1
         refreshVisitInfo()
+        processVoice()          // notes recorded on the visit are typed up now, not when the job is next opened
         SyncCenter.shared.jobChanged(jobID)
     }
 
@@ -356,6 +360,7 @@ struct JobView: View {
     @State private var scanUseClassic = false
     @State private var showWalkthrough = false
     @State private var showClientForms = false
+    @State private var showFinish = false
 
     init(jobID: UUID) {
         _vm = StateObject(wrappedValue: JobViewModel(jobID: jobID))
@@ -407,7 +412,13 @@ struct JobView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            ToolbarItem(placement: .topBarTrailing) { moreMenu }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if vm.hasPlan && vm.meta?.demo != true {
+                    Button { Task { await vm.flushEditor(); showFinish = true } } label: { Image(systemName: "paperplane") }
+                        .accessibilityLabel("Finish job and send to office")
+                }
+                moreMenu
+            }
         }
         .onAppear {
             vm.processVoice()
@@ -435,6 +446,9 @@ struct JobView: View {
         .sheet(isPresented: $showClientForms) {
             if let link = SyncCenter.shared.link(for: vm.jobID) { ClientFormsView(jobID: link.jobID) }
         }
+        .sheet(isPresented: $showFinish) {
+            FinishJobSheet(jobID: vm.jobID, onFix: fix, onClose: { showFinish = false })
+        }
         .sheet(isPresented: $showDocuments) {
             DocumentsSheet(vm: vm) { choice in
                 showDocuments = false
@@ -452,10 +466,12 @@ struct JobView: View {
             if let meta = vm.meta {
                 ManualWalkthroughView(
                     job: meta,
+                    discardIfEmpty: false,
                     onDone: { _ in
                         showWalkthrough = false
                         vm.meta = JobFiles.readMeta(vm.folder) ?? vm.meta
                         vm.planVersion += 1
+                        vm.processVoice()
                     },
                     onCancel: { showWalkthrough = false }
                 )
@@ -520,6 +536,23 @@ struct JobView: View {
         return street.isEmpty || rest.isEmpty ? (address, nil) : (street, rest)
     }
 
+    private func openWalkthrough() { Task { await vm.flushEditor(); showWalkthrough = true } }
+
+    /// "Finish job": to the screen where the missing thing is added.
+    private func fix(_ k: JobReadiness.Kind) {
+        showFinish = false
+        Task {
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            switch k {
+            case .link: SyncCenter.shared.linkingJob = vm.jobID
+            case .equipment: if vm.canReturnVisit { vm.openReturnVisit() } else { tab = .plan }
+            case .voice: vm.toggleRecordNote()
+            case .readings, .source, .reference: if vm.canReturnVisit { vm.openReturnVisit() } else { openWalkthrough() }
+            case .rooms, .numbers, .place, .photos: openWalkthrough()
+            }
+        }
+    }
+
     private func scanFinished() {
         scanning = false
         vm.meta = JobFiles.readMeta(vm.folder) ?? vm.meta
@@ -554,7 +587,7 @@ struct JobView: View {
         case .startScan:
             PrimaryButton("Start scan", icon: "viewfinder") { scanUseClassic = false; scanning = true }
         case .walkthrough:
-            PrimaryButton("Rooms, photos & voice", icon: "square.grid.2x2") { showWalkthrough = true }
+            PrimaryButton("Rooms, photos & voice", icon: "camera") { openWalkthrough() }
         case .scope(let done, let total):
             PrimaryButton("See scope on site · \(done) of \(total)", icon: "arkit") { vm.openScope() }
         case .continueOnSite:
@@ -570,7 +603,7 @@ struct JobView: View {
 
     private var moreMenu: some View {
         Menu {
-            Button { showWalkthrough = true } label: { Label("Rooms, photos & voice", systemImage: "square.grid.2x2") }
+            Button { openWalkthrough() } label: { Label(vm.folder.roomFiles().isEmpty ? "Rooms, photos & voice" : "Photos, readings & voice", systemImage: "camera") }
             if vm.canReturnVisit {
                 Button { vm.openReturnVisit() } label: { Label("Return visit", systemImage: "viewfinder") }
             }

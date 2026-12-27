@@ -108,13 +108,13 @@ struct NewJobFlow: View {
                         Button {
                             validateAndBegin(manual: true)
                         } label: {
-                            Text("Build manual plan (no LiDAR)")
+                            Text("Walk-through without LiDAR")
                                 .font(DS.Font.calloutBold)
                                 .foregroundStyle(DS.Color.accent)
                                 .frame(maxWidth: .infinity, minHeight: 36)
                         }
                     } else {
-                        PrimaryButton("Start walk-through & floor plan", icon: "square.grid.2x2") {
+                        PrimaryButton("Start walk-through", icon: "camera.fill") {
                             validateAndBegin(manual: true)
                         }
                     }

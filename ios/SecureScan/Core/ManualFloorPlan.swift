@@ -258,11 +258,30 @@ enum ManualFloorPlan {
                               createdAt: Date,
                               now: Date,
                               rooms: [ManualRoomSpec]) -> (doc: [String: Any], geometry: PlanGeometry) {
-        let g = buildGeometry(rooms: rooms)
+        // A LiDAR-scanned plan is never replaced by an empty hand-made one: opening the walk-through
+        // on a scanned job (to add photos or a voice note) used to wipe its walls and rooms.
+        if let existing, rooms.isEmpty, isScanned(existing) {
+            var doc = existing
+            doc["updatedAt"] = PlanDocument.iso(now)
+            if !address.isEmpty { doc["address"] = address }
+            if !jobRef.isEmpty { doc["jobRef"] = jobRef }
+            return (doc, scannedGeometry(existing))
+        }
+        var g = buildGeometry(rooms: rooms)
         var doc: [String: Any]
         if let existing, !existing.isEmpty {
-            let shiftedExisting = shiftExistingMarkupIfOriginMoved(existing: existing, newRooms: g.rooms)
-            doc = PlanDocument.merged(existing: shiftedExisting, geometry: g)
+            let delta = originShift(existing: existing, newRooms: g.rooms)
+            var shifted = delta.map { shiftMarkup(existing, by: $0) } ?? existing
+            // The same wall keeps its id, and what was marked on a wall stays at its spot.
+            let d = delta ?? PlanVec(0, 0)
+            let oldWalls = Revisit.walls(existing).map { PlanWall(id: $0.id, a: $0.a + d, b: $0.b + d, height: $0.height, roomIndex: 0) }
+            g = WallKeeper.keepIDs(g, old: oldWalls)
+            if let markup = shifted["markup"] as? [String: Any] {
+                shifted["markup"] = WallKeeper.follow(markup: markup, old: oldWalls, new: g.walls)
+            }
+            doc = PlanDocument.merged(existing: shifted, geometry: g)
+            // Names typed here win: this screen owns the rooms of a hand-made plan.
+            doc["rooms"] = g.rooms.map { PlanDocument.roomJSON($0, name: $0.name) }
             doc["updatedAt"] = PlanDocument.iso(now)
             if !address.isEmpty { doc["address"] = address }
             if !jobRef.isEmpty { doc["jobRef"] = jobRef }
@@ -281,11 +300,50 @@ enum ManualFloorPlan {
         report["include"] = include
         markup["report"] = report
         doc["markup"] = markup
-        return (doc, g)
+        return (WalkthroughLog.rehome(doc), g)
     }
 
-    private static func shiftExistingMarkupIfOriginMoved(existing: [String: Any], newRooms: [PlanRoom]) -> [String: Any] {
-        guard let oldRooms = existing["rooms"] as? [[String: Any]], !oldRooms.isEmpty, !newRooms.isEmpty else { return existing }
+    /// The rooms tapped as wet, as indicative affected areas (rewritten each time; others are kept).
+    static func withAffected(_ doc: [String: Any], rooms: [ManualRoomSpec], affected: Set<String>) -> [String: Any] {
+        var out = doc
+        var markup = (out["markup"] as? [String: Any]) ?? [:]
+        var list = ((markup["affected"] as? [[String: Any]]) ?? []).filter { !(($0["id"] as? String) ?? "").hasPrefix("wt-room-") }
+        if let minX = rooms.map(\.xM).min(), let minY = rooms.map(\.yM).min() {
+            for r in rooms where affected.contains(r.id) {
+                let x0 = PlanDocument.r3(r.xM - minX), y0 = PlanDocument.r3(r.yM - minY)
+                let x1 = PlanDocument.r3(x0 + r.widthM), y1 = PlanDocument.r3(y0 + r.lengthM)
+                list.append([
+                    "id": "wt-room-\(r.id)",
+                    "label": "\(r.name) · affected",
+                    "polygon": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+                    "indicative": true,
+                    "method": "room",
+                    "visit": "v1",
+                    "source": "manual",
+                ])
+            }
+        }
+        markup["affected"] = list
+        out["markup"] = markup
+        return out
+    }
+
+    /// The plan came from the LiDAR scan (or anything but this builder).
+    static func isScanned(_ doc: [String: Any]) -> Bool {
+        (doc["scanSource"] as? String) != "manual" && !((doc["walls"] as? [Any]) ?? []).isEmpty
+    }
+
+    private static func scannedGeometry(_ doc: [String: Any]) -> PlanGeometry {
+        let rooms = (doc["rooms"] as? [[String: Any]] ?? []).enumerated().map { i, r in
+            PlanRoom(id: r["id"] as? String ?? "r\(i + 1)", name: r["name"] as? String ?? "",
+                     polygon: (r["polygon"] as? [Any] ?? []).compactMap { Revisit.point($0) }, area: PlanDocument.number(r["area"]) ?? 0)
+        }
+        return PlanGeometry(walls: Revisit.walls(doc), openings: [], rooms: rooms, objects: [])
+    }
+
+    /// How far a room added to the north or west moved the plan's origin; nil when it didn't move.
+    private static func originShift(existing: [String: Any], newRooms: [PlanRoom]) -> PlanVec? {
+        guard let oldRooms = existing["rooms"] as? [[String: Any]], !oldRooms.isEmpty, !newRooms.isEmpty else { return nil }
         var delta: PlanVec?
         for nr in newRooms {
             guard let n0 = nr.polygon.first,
@@ -295,7 +353,11 @@ enum ManualFloorPlan {
             delta = PlanVec(roundMM(n0.x - o0.x), roundMM(n0.y - o0.y))
             break
         }
-        guard let d = delta, abs(d.x) > 0.001 || abs(d.y) > 0.001 else { return existing }
+        guard let d = delta, abs(d.x) > 0.001 || abs(d.y) > 0.001 else { return nil }
+        return d
+    }
+
+    private static func shiftMarkup(_ existing: [String: Any], by d: PlanVec) -> [String: Any] {
         var out = existing
         guard var markup = out["markup"] as? [String: Any] else { return out }
 

@@ -125,17 +125,23 @@ enum JobProcessor {
         let extras = ScanExtras.load(folder)
         for i in g.rooms.indices { if let n = extras.roomNames["\(i + 1)"], !n.isEmpty { g.rooms[i].name = n } }
 
-        var doc: [String: Any]
-        if let data = try? Data(contentsOf: folder.planURL),
-           let existing = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-            doc = PlanDocument.merged(existing: existing, geometry: g)
-        } else {
-            doc = PlanDocument.newDocument(id: meta.id.uuidString, address: meta.address, jobRef: meta.jobRef,
-                                           createdAt: meta.createdAt, now: Date(), geometry: g)
+        // One step on plan.json's writer queue, so a voice note or an edit saved meanwhile isn't lost.
+        try MoistureJob.planIO.sync {
+            var doc: [String: Any]
+            if let data = try? Data(contentsOf: folder.planURL),
+               let existing = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                doc = PlanDocument.merged(existing: existing, geometry: g)
+            } else {
+                doc = PlanDocument.newDocument(id: meta.id.uuidString, address: meta.address, jobRef: meta.jobRef,
+                                               createdAt: meta.createdAt, now: Date(), geometry: g)
+            }
+            // Photos taken on the walk-through before the scan had marked it as a hand-made plan.
+            if !pbRooms.isEmpty { doc.removeValue(forKey: "scanSource") }
+            doc = Self.applyAirflow(doc, extras: extras, transform: g.transform)
+            doc = Self.applyModelTweaks(doc, extras: extras, geometry: g)
+            doc = WalkthroughLog.rehome(doc)
+            try PlanDocument.data(doc).write(to: folder.planURL, options: .atomic)
         }
-        doc = Self.applyAirflow(doc, extras: extras, transform: g.transform)
-        doc = Self.applyModelTweaks(doc, extras: extras, geometry: g)
-        try PlanDocument.data(doc).write(to: folder.planURL, options: .atomic)
 
         // Cache the resolved world points for the 3D markers.
         var resolved: [String: WorldVec] = [:]

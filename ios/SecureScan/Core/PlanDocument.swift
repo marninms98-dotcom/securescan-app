@@ -370,6 +370,25 @@ enum PlanDocument {
         return out
     }
 
+    /// What another writer put in plan.json while this one held an older copy: the "sent to office"
+    /// stamp and, with `notes`, voice notes transcribed meanwhile. Without it the older copy's next
+    /// save would take them away again.
+    static func carried(_ doc: [String: Any], from disk: [String: Any]?, notes: Bool) -> [String: Any] {
+        guard let disk else { return doc }
+        var out = doc
+        if out["submittedAt"] == nil || out["submittedAt"] is NSNull, let sent = disk["submittedAt"] as? String { out["submittedAt"] = sent }
+        guard notes, let theirs = (disk["markup"] as? [String: Any])?["notes"] as? [[String: Any]], !theirs.isEmpty else { return out }
+        var markup = out["markup"] as? [String: Any] ?? [:]
+        let mine = markup["notes"] as? [[String: Any]] ?? []
+        let have = Set(mine.compactMap { $0["id"] as? String })
+        let added = theirs.filter { n in (n["id"] as? String).map { !have.contains($0) } ?? false }
+        if !added.isEmpty {
+            markup["notes"] = mine + added
+            out["markup"] = markup
+        }
+        return out
+    }
+
     /// Replaces NaN / Infinity (which JSON cannot hold, and which a JS document
     /// can contain) with null, recursively, so one bad number never makes every
     /// later save fail.

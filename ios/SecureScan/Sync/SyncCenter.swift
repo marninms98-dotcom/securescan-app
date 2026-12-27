@@ -403,7 +403,7 @@ final class SyncCenter: ObservableObject {
     }
 
     /// Stamps `submittedAt` on `plan.json` (serialized on MoistureJob.planIO) and kicks an immediate upload to SecureSuite.
-    func submitJobToOffice(_ id: UUID) {
+    func submitJobToOffice(_ id: UUID, then done: (@MainActor () -> Void)? = nil) {
         let url = JobFiles.folder(for: id).planURL
         MoistureJob.planIO.async {
             if let data = try? Data(contentsOf: url),
@@ -413,8 +413,17 @@ final class SyncCenter: ObservableObject {
                 plan["updatedAt"] = now
                 try? PlanDocument.data(plan).write(to: url, options: .atomic)
             }
-            Task { @MainActor in SyncCenter.shared.retryNow(id) }
+            Task { @MainActor in SyncCenter.shared.retryNow(id); done?() }
         }
+    }
+
+    /// True when everything on this phone for the job is on SecureSuite right now. "Saved" alone can be
+    /// from a pass that started before the last change.
+    func isUpToDate(_ id: UUID) async -> Bool {
+        #if DEBUG
+        if fake != nil { return true }
+        #endif
+        return !(await SyncEngine.shared.needsSync(id, remoteRevision: nil, remoteKnown: false))
     }
 
     // MARK: Cloud jobs

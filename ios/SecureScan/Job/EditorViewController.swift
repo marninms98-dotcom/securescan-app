@@ -219,12 +219,14 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
                     else { cont.resume(returning: nil) }
                 })
         }
-        guard let json, let data = json.data(using: .utf8),
-              (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else { return }
+        guard let json, let text = json.data(using: .utf8),
+              let doc = (try? JSONSerialization.jsonObject(with: text)) as? [String: Any] else { return }
         let url = folder.planURL
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             ioQueue.async {
-                try? data.write(to: url, options: .atomic)
+                let disk = (try? Data(contentsOf: url)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+                let out = PlanDocument.carried(doc, from: disk, notes: false)
+                try? ((try? PlanDocument.data(out)) ?? text).write(to: url, options: .atomic)
                 cont.resume()
             }
         }
@@ -244,9 +246,10 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
             }
             // Preserve the latest solved markup.moistureModel written by MoistureJob if the WebView didn't carry it.
             if let diskData = try? Data(contentsOf: url),
-               let diskPlan = (try? JSONSerialization.jsonObject(with: diskData)) as? [String: Any],
-               let diskMarkup = diskPlan["markup"] as? [String: Any],
-               let diskMM = diskMarkup["moistureModel"] as? [String: Any] {
+               let diskPlan = (try? JSONSerialization.jsonObject(with: diskData)) as? [String: Any] {
+              clean = PlanDocument.carried(clean, from: diskPlan, notes: false)      // keeps "sent to office"
+              if let diskMarkup = diskPlan["markup"] as? [String: Any],
+                 let diskMM = diskMarkup["moistureModel"] as? [String: Any] {
                 var cm = (clean["markup"] as? [String: Any]) ?? [:]
                 if cm["moistureModel"] == nil {
                     cm["moistureModel"] = diskMM
@@ -258,6 +261,7 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKNa
                     cm["moistureModel"] = cmm
                     clean["markup"] = cm
                 }
+              }
             }
             guard let data = try? PlanDocument.data(clean) else {
                 print("plan.json save skipped: could not serialize plan")

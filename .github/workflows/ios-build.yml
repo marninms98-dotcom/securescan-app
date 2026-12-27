@@ -17,6 +17,10 @@ on:
         description: "Only the client forms screenshots (a few minutes)"
         type: boolean
         default: false
+      run_walkthrough_shots:
+        description: "Only the site walk-through screenshots (a few minutes)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ios-build-${{ github.ref }}
@@ -174,6 +178,42 @@ jobs:
           path: client-forms-shots/
           retention-days: 14
           if-no-files-found: ignore
+
+      - name: Site walk-through screenshots
+        # Made-up job, drawn stand-in for the camera (App/WalkthroughDemo.swift).
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.run_walkthrough_shots
+        working-directory: ios
+        run: |
+          set -x
+          UDID=$(xcrun simctl list devices available --json | python3 -c '
+          import json, re, sys
+          d = json.load(sys.stdin)["devices"]
+          def ver(rt):
+              m = re.search(r"iOS-(\d+)-(\d+)", rt)
+              return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+          best = [dev["udid"] for rt in sorted(d, key=ver) if "iOS" in rt for dev in d[rt] if dev["name"].startswith("iPhone")]
+          print(best[-1] if best else "")')
+          xcodebuild build -project SecureScan.xcodeproj -scheme SecureScan -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO > simbuild.log 2>&1 || { tail -60 simbuild.log; exit 1; }
+          BID=com.secureworkswa.securescan
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" dd/Build/Products/Debug-iphonesimulator/SecureScan.app
+          OUT=../walkthrough-shots
+          rm -rf "$OUT" && mkdir -p "$OUT"
+          for P in walkthrough walkthrough-empty sitecamera sitecamera-number sitecamera-source walkthrough-number walkthrough-place walkthrough-finish; do
+            SIMCTL_CHILD_SECURESCAN_PREVIEW=$P xcrun simctl launch "$UDID" "$BID"
+            sleep 14
+            xcrun simctl io "$UDID" screenshot "$OUT/$P.png"
+            xcrun simctl terminate "$UDID" "$BID" || true
+            sleep 1
+          done
+          ls -la "$OUT"
+          # Also on a throwaway branch, readable without artifact downloads.
+          cd "$OUT"
+          git init -q -b shots && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "walk-through shots ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" shots:ci-walkthrough-shots
 
       - name: Run simulator screenshot & PDF verification matrix
         # Runs on main pushes and manual dispatches so PR feedback stays fast.

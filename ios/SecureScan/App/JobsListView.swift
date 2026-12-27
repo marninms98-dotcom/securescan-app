@@ -288,6 +288,9 @@ struct JobsListView: View {
         let pv = ProcessInfo.processInfo.environment["SECURESCAN_PREVIEW"]
         if pv == "settings" { showSettings = true }
         if pv == "newscan" || pv == "newjob" { showNewJob = true }
+        #if DEBUG
+        if pv?.hasPrefix("walkthrough") == true || pv?.hasPrefix("sitecamera") == true { deepLinkWalkthroughJob = WalkthroughDemo.job(empty: pv == "walkthrough-empty") }
+        #endif
     }
 
     /// Automated screenshots only: launching with SECURESCAN_DEMO=1 opens the
