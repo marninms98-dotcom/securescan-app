@@ -7,11 +7,11 @@ scanned job. Screens: `Scan/ManualWalkthroughView.swift` (home),
 changes (pure, tested in `WalkthroughTests.swift`): `Core/WalkthroughLog.swift`,
 `WallKeeper.swift`, `JobReadiness.swift`.
 
-## Why (first real job, 4 Dec 2026)
+## Why
 
-One visit, no LiDAR: 16 of its 17 meter photos were saved with no number, all at
-the same dummy spot, because each photo went through a form and the rooms were
-added an hour after the photos. The office typed the numbers off the pictures.
+Each photo used to go through a form, so on site meter photos were easily saved
+with no number, and photos taken before the rooms were added stayed at a dummy
+spot on the plan.
 
 ## Rules
 

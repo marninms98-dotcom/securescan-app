@@ -31,16 +31,12 @@ enum PlanDocument {
     static func pt(_ v: PlanVec) -> [Double] { [r3(v.x), r3(v.y)] }
 
     /// Reads a JSON number whether it arrived as Int, Double or NSNumber (rejecting Booleans and non-finite values).
+    /// Not `any is Bool`: that is also true for the NUMBERS 0 and 1 once they come out of a saved file, which
+    /// dropped every wall and room corner on the plan's zero lines.
     static func number(_ any: Any?) -> Double? {
-        if any is Bool { return nil }
-        if let d = any as? Double { return d.isFinite ? d : nil }
-        if let i = any as? Int { return Double(i) }
-        if let n = any as? NSNumber {
-            if CFGetTypeID(n) == CFBooleanGetTypeID() { return nil }
-            let v = n.doubleValue
-            return v.isFinite ? v : nil
-        }
-        return nil
+        guard let n = any as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+        let v = n.doubleValue
+        return v.isFinite ? v : nil
     }
 
     // MARK: Item JSON

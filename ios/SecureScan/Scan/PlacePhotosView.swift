@@ -71,15 +71,16 @@ struct PlacePhotosView: View {
                 Color(.tertiarySystemFill).overlay(Image(systemName: "photo").foregroundStyle(.secondary))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: 250)
         .clipShape(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
         .overlay(alignment: .bottomLeading) {
             Text(WalkthroughWords.title(e))
                 .font(DS.Font.calloutBold).foregroundStyle(.white)
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(Capsule().fill(Color.black.opacity(0.65)))
+                .fixedSize()
                 .padding(8)
         }
+        .frame(maxWidth: .infinity, maxHeight: 250)
         .padding(.horizontal, DS.Space.margin)
         .padding(.top, 8)
         .id(e.id)

@@ -178,7 +178,7 @@ struct ManualWalkthroughView: View {
         if !numbers.isEmpty || !place.isEmpty || rooms {
             Section {
                 if !numbers.isEmpty {
-                    todo("percent", JobReadiness.count(numbers.count, "meter photo") + " to number", "Type what the meter showed") { sheet = .entries(numbers.map(\.id)) }
+                    todo("percent", JobReadiness.count(numbers.count, "meter photo") + " with no number", "Type what the meter showed") { sheet = .entries(numbers.map(\.id)) }
                 }
                 if rooms { todo("square.grid.2x2", "Add the rooms", "Your photos move into them") { sheet = .addRoom } }
                 if !place.isEmpty {
@@ -195,10 +195,10 @@ struct ManualWalkthroughView: View {
                     .frame(width: 38, height: 38).background(DS.Color.damp, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(DS.Font.bodyBold).foregroundStyle(Color(.label))
-                    Text(detail).font(DS.Font.caption).foregroundStyle(.secondary)
+                    Text(detail).font(DS.Font.caption).foregroundStyle(Color(.secondaryLabel))
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel))
             }
             .padding(.vertical, 2)
         }
@@ -228,10 +228,10 @@ struct ManualWalkthroughView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(room.name).font(DS.Font.bodyBold).foregroundStyle(Color(.label))
                                 Text(String(format: "%.2f × %.2f m · %.1f m²", room.widthM, room.lengthM, room.areaM2))
-                                    .font(DS.Font.caption).foregroundStyle(.secondary).monospacedDigit()
+                                    .font(DS.Font.caption).foregroundStyle(Color(.secondaryLabel)).monospacedDigit()
                             }
                             Spacer()
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel))
                         }
                     }
                 }

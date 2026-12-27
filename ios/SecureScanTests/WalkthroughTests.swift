@@ -45,6 +45,22 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertEqual(out["address"] as? String, "12 Sample Rd")
     }
 
+    /// 0 and 1 read back from a file also answer to Bool; taking them for one lost every wall along the
+    /// plan's top and left edges on return visits and in the moisture picture.
+    func testAPlanReadBackFromItsFileKeepsEveryWallAndCorner() throws {
+        let doc = build(nil, [bath])
+        let data = try PlanDocument.data(doc)
+        let back = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(Revisit.walls(back).count, 4)
+        XCTAssertEqual(Revisit.rooms(back).map(\.count), [4])
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data("[0, 1, 0.5, true, false, null]".utf8)) as? [Any])
+        XCTAssertEqual(raw.map { PlanDocument.number($0) }, [0, 1, 0.5, nil, nil, nil])
+        XCTAssertEqual(PlanDocument.number(0), 0)
+        XCTAssertEqual(PlanDocument.number(1.0), 1)
+        XCTAssertNil(PlanDocument.number(true))
+        XCTAssertNil(PlanDocument.number(Double.nan))
+    }
+
     func testMeterPhotoWithoutANumberIsKeptAndNeverCountsAsAReading() {
         var doc = WalkthroughLog.put(meter("a", nil), photo: "photos/a.jpg", into: build(nil, []))
         XCTAssertEqual(item(doc, "a")["kind"] as? String, "photo")
@@ -106,7 +122,7 @@ final class WalkthroughTests: XCTestCase {
 
     // MARK: Where things are
 
-    /// The real job of 4 Dec: every photo first, the rooms an hour later.
+    /// Every photo first, the rooms afterwards.
     func testPhotosTakenBeforeTheRoomsMoveIntoThem() {
         var doc = build(nil, [])
         for id in ["a", "bb", "ccc"] { doc = WalkthroughLog.put(meter(id, 30, room: "bathroom "), into: doc) }

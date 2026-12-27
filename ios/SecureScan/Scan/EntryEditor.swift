@@ -61,8 +61,8 @@ struct EntryEditor: View {
                     if let img = model.thumbs[e.id] { Image(uiImage: img).resizable().scaledToFit() }
                     else { Color(.tertiarySystemFill).frame(height: 160) }
                 }
-                .frame(maxWidth: .infinity, maxHeight: 280)
                 .clipShape(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: typing ? 210 : 280)      // the number stays in view above the keyboard
 
                 if e.tag == .reading {
                     HStack(alignment: .firstTextBaseline) {

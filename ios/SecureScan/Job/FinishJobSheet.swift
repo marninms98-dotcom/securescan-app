@@ -103,7 +103,7 @@ struct FinishJobSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(i.state == .ok)
+        .allowsHitTesting(i.state != .ok)          // not .disabled: that fades the ticks too far to read outside
     }
 
     private func refresh() async {
