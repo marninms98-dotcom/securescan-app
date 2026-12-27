@@ -37,6 +37,7 @@ final class WalkthroughModel: ObservableObject {
     init(job: JobMeta) {
         self.job = job
         self.folder = JobFiles.folder(for: job.id)
+        self.scanned = !JobFiles.folder(for: job.id).roomFiles().isEmpty
     }
 
     // MARK: Read

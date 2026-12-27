@@ -45,6 +45,16 @@ test("a raw capture is refused with the work still to do", () => {
   assert.match(problems, /visits is missing/);
 });
 
+test("photos the walk-through tagged as not the meter are no work to do", () => {
+  const plan = JSON.parse(readFileSync(new URL("./example-butler-SWRESTO-261800.plan.json", import.meta.url), "utf8"));
+  const n = plan.markup.readings.length;
+  for (const tag of ["overview", "damage", "builderPlan"]) plan.markup.readings.push({ id: tag, n: 1, kind: "photo", tag, note: "", photo: `photos/${tag}.jpg` });
+  assert.deepEqual(planProblems(standardPlan(plan)), []);
+  assert.equal(standardPlan(plan).markup.readings.length, n);
+  plan.markup.readings.push({ id: "m", n: 2, kind: "photo", tag: "meter", needsValue: true, photo: "photos/m.jpg" });
+  assert.match(planProblems(standardPlan(plan)).join("\n"), /1 photo-only entries \(photos\/m.jpg/);
+});
+
 test("a reading with no number is refused", () => {
   const plan = JSON.parse(readFileSync(new URL("./example-butler-SWRESTO-261800.plan.json", import.meta.url), "utf8"));
   assert.deepEqual(planProblems(standardPlan(plan)), []);

@@ -161,8 +161,9 @@ enum WalkthroughLog {
         var sources = markup["sources"] as? [[String: Any]] ?? []
         let ri = readings.firstIndex { ($0["id"] as? String) == e.id }
         let si = sources.firstIndex { ($0["id"] as? String) == e.id }
-        var d: [String: Any] = ri.map { readings[$0] } ?? si.map { sources[$0] }
-            ?? ["id": e.id, "source": "manual", "visit": PlanDocument.currentVisit(markup), "takenAt": e.takenAt, "pos": [0.5, 0.5]]
+        var d: [String: Any] = ["id": e.id, "source": "manual", "visit": PlanDocument.currentVisit(markup),
+                                "takenAt": e.takenAt, "pos": [0.5, 0.5]]
+        if let ri { d = readings[ri] } else if let si { d = sources[si] }
         let note = e.note.trimmingCharacters(in: .whitespacesAndNewlines)
         if let photo { d["photo"] = photo }
         d["photoFile"] = e.file

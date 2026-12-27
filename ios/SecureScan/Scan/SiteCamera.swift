@@ -46,7 +46,7 @@ final class SiteCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegat
     override init() {
         super.init()
         // The camera service can restart (media services reset): start again instead of a frozen picture.
-        observer = NotificationCenter.default.addObserver(forName: .AVCaptureSessionRuntimeError, object: session, queue: .main) { [weak self] _ in
+        observer = NotificationCenter.default.addObserver(forName: Notification.Name("AVCaptureSessionRuntimeErrorNotification"), object: session, queue: .main) { [weak self] _ in
             self?.start()
         }
     }

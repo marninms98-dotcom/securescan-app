@@ -126,7 +126,7 @@ enum JobProcessor {
         for i in g.rooms.indices { if let n = extras.roomNames["\(i + 1)"], !n.isEmpty { g.rooms[i].name = n } }
 
         // One step on plan.json's writer queue, so a voice note or an edit saved meanwhile isn't lost.
-        try MoistureJob.planIO.sync {
+        let doc = try MoistureJob.planIO.sync { () throws -> [String: Any] in
             var doc: [String: Any]
             if let data = try? Data(contentsOf: folder.planURL),
                let existing = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
@@ -141,6 +141,7 @@ enum JobProcessor {
             doc = Self.applyModelTweaks(doc, extras: extras, geometry: g)
             doc = WalkthroughLog.rehome(doc)
             try PlanDocument.data(doc).write(to: folder.planURL, options: .atomic)
+            return doc
         }
 
         // Cache the resolved world points for the 3D markers.

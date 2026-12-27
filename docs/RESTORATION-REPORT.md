@@ -57,6 +57,12 @@ position `[0.5, 0.5]` (Butler: 16 of 17). For each one, look at the photo:
   from `readings` (use the good ones as marked-up photos if they show the
   damage).
 
+From the walk-through camera (docs/WALKTHROUGH.md) each photo carries a `tag`.
+Photos tagged `overview`, `damage` or `builderPlan` are not missing numbers: pick
+the three marked-up photos from them; the check and the report leave them out of
+the readings. A photo tagged `meter` with `needsValue: true` is a meter photo
+whose number was never typed: treat it as above.
+
 Number the readings 1, 2, 3 in the order you want them in the table. Use the
 voice transcript (`sw_get_scan_job`, section `transcript`) for where each was
 taken. Keep the readings the app recorded with a value as they are.

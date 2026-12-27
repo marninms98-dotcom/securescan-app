@@ -219,6 +219,10 @@ async function inlinePhotos(plan, baseDir, page) {
   }
 }
 
+/** A photo the walk-through camera says is not of the meter: a choice for the marked-up photos, not a missing number. */
+const WIDE_TAGS = ["overview", "damage", "builderPlan"];
+const isWidePhoto = (r) => r && r.kind === "photo" && WIDE_TAGS.includes(r.tag);
+
 /**
  * What stops a plan becoming a Butler-standard report. A capture straight from
  * the app fails these on purpose: the builder of the report adds the findings,
@@ -234,7 +238,7 @@ export function planProblems(plan) {
   if (pms.length < 3 || pms.length > 4) problems.push(`markup.photoMarkups has ${pms.length} photos: the standard has three (the wet wall, the source, the other side), a fourth only when the job needs it (Gwelup)`);
   else if (pms.filter((p) => p && p.hero).length !== 1) problems.push("markup.photoMarkups needs exactly one hero photo (hero: true), the cover photo");
   const readings = m.readings || [];
-  const photoOnly = readings.filter((r) => r && r.kind === "photo");
+  const photoOnly = readings.filter((r) => r && r.kind === "photo" && !isWidePhoto(r));
   if (photoOnly.length) {
     problems.push(`markup.readings has ${photoOnly.length} photo-only entries (${photoOnly.map((r) => r.photo || r.id).slice(0, 4).join(", ")}${photoOnly.length > 4 ? ", ..." : ""}): ` +
       "the app saved these as Overview photos. Turn each meter photo into a reading (value read off the display, wallId, height, a note saying it was read off the photo) or delete it.");
@@ -252,6 +256,8 @@ export function standardPlan(plan) {
   const p = JSON.parse(JSON.stringify(plan));
   p.markup = p.markup || {};
   const rep = p.markup.report = p.markup.report || {};
+  // Wide photos are for the marked-up photo pages; they are not points on the plan.
+  if (Array.isArray(p.markup.readings)) p.markup.readings = p.markup.readings.filter((r) => !isWidePhoto(r));
   const hasWalls = Array.isArray(p.walls) && p.walls.length > 0 && !rep.notToScale;
   rep.type = "initial";
   rep.include = { isometric: false, roomPages: false, unfoldedRooms: false, elevations: hasWalls,
